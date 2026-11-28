@@ -25,6 +25,9 @@ int controller_init(TestController *controller) {
         return -1;
     }
 
+    // Use the default reply timeout until the caller supplies a custom setting
+    controller->control_reply_timeout_ms = 0;
+
     // Determine which control type to initialise based on the control_type field in the controller struct
     if (strcmp(controller->control_type, "serial") == 0) {
         return serial_controller_init(&controller->serial_controller);

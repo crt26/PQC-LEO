@@ -17,6 +17,7 @@ typedef struct {
     char *remote_ip;
     int local_port;
     int remote_port;
+    int control_reply_timeout_ms;
 } ControllerInterfaces;
 
 // Helper function for displaying the command line options

@@ -25,7 +25,6 @@ SPDX-License-Identifier: MIT
  * @param run_num Run number for the current test.
  * @param iterations Number of iterations configured for the run.
  * @param polling_rate Energy polling rate in milliseconds.
- * @param control_reply_timeout_ms Timeout in milliseconds for control message replies. Use 0 to wait indefinitely.
  */
 typedef struct {
     char *control_method;
@@ -36,7 +35,6 @@ typedef struct {
     int run_num;
     int iterations;
     float polling_rate;
-    int control_reply_timeout_ms;
 } TestParams;
 
 /**
@@ -78,7 +76,7 @@ void get_port_number(int *port_number);
  * Parses a reply timeout in milliseconds. A value of 0 allows an indefinite wait.
  *
  * @param argument String containing the timeout value.
- * @param timeout_ms Output pointer for the validated timeout.
+ * @param timeout_ms Output pointer for the validated timeout, or CONTROL_REPLY_TIMEOUT_DISABLED for a supplied value of 0.
  * @return 0 on success or -1 if the value is invalid.
  */
 int parse_control_reply_timeout(const char *argument, int *timeout_ms);
@@ -105,7 +103,7 @@ int message_parser(char *message, char *command, char **message_elements, size_t
 int get_ready_formatter(TestParams *test_params, char *get_ready_message, size_t message_size);
 
 /**
- * Sends/receives control messages on the testing device based on the configured control method.
+ * Sends and receives control messages using the reply timeout set on the controller.
  *
  * @param test_controller Controller instance used for signal operations.
  * @param test_params Test parameters to be sent to the collector machine for test configuration.

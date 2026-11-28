@@ -9,6 +9,7 @@ commands to the remote endpoint, and performs clean shutdown of socket
 resources when testing operations complete.
 */
 
+#include <errno.h>
 #include <poll.h>
 #include <network_controller.h>
 
@@ -38,7 +39,15 @@ int network_controller_init(NetworkController *network_controller) {
     inet_pton(AF_INET, network_controller->local_address, &network_controller->local_addr.sin_addr);
 
     // Bind the local address and port to the socket
-    bind(network_controller->udp_socket, (struct sockaddr *)&network_controller->local_addr, sizeof(network_controller->local_addr));
+    if (bind(network_controller->udp_socket, (struct sockaddr *)&network_controller->local_addr, sizeof(network_controller->local_addr)) != 0) {
+
+        // Report the bind error and close the socket before returning
+        fprintf(stderr, "[ERROR] - Failed to bind the UDP control socket: %s\n", strerror(errno));
+        close(network_controller->udp_socket);
+        network_controller->udp_socket = -1;
+        return -1;
+
+    }
 
     // Configure the remote address
     memset(&network_controller->remote_addr, 0, sizeof(network_controller->remote_addr));
@@ -121,7 +130,16 @@ int network_controller_send(NetworkController *network_controller, char *message
     }
 
     // Send the message to the remote address
-    sendto(network_controller->udp_socket, message, strlen(message), 0, (struct sockaddr *)&network_controller->remote_addr, sizeof(network_controller->remote_addr));
+    ssize_t bytes_sent = sendto(
+        network_controller->udp_socket, message, strlen(message), 0,
+        (struct sockaddr *)&network_controller->remote_addr, sizeof(network_controller->remote_addr)
+    );
+
+    // Check the send result before the caller waits for a reply
+    if (bytes_sent < 0) {
+        fprintf(stderr, "[ERROR] - Failed to send network control message: %s\n", strerror(errno));
+        return -1;
+    }
 
     return 0;
 

@@ -91,11 +91,16 @@ function parse_args {
     # Function for parsing the command line arguments passed to the script. Based on the detected arguments, the function will 
     # set the relevant global flags that are used throughout the setup process.
 
-    # Check if the help flag is passed at any position in the command line arguments
-    if [[ "$*" =~ --help ]]; then
-        output_help
-        exit 0
-    fi
+    # Declare the local variable for checking the command line arguments
+    local arg
+
+    # Check if the help flag was passed as a standalone argument
+    for arg in "$@"; do
+        if [[ "$arg" == --help ]]; then
+            output_help
+            exit 0
+        fi
+    done
 
     # Loop through the passed command line arguments and check for the supported options
     while [[ $# -gt 0 ]]; do

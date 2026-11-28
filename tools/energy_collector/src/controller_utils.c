@@ -249,8 +249,14 @@ int parse_control_reply_timeout(const char *argument, int *timeout_ms) {
         return -1;
     }
 
-    // Store the validated timeout for the caller
-    *timeout_ms = (int)captured_timeout;
+    // Store the validated timeout, using the disabled value if the caller supplied 0
+    if (captured_timeout == 0) {
+        *timeout_ms = CONTROL_REPLY_TIMEOUT_DISABLED;
+    }
+    else {
+        *timeout_ms = (int)captured_timeout;
+    }
+
     return 0;
 
 }
@@ -347,8 +353,19 @@ int get_ready_formatter(TestParams *test_params, char *get_ready_message, size_t
 }
 
 //-------------------------------------------------------------------------------------------------------------------------------
-static int message_handler(TestController *test_controller, char *control_message, const char *expected_reply, int control_reply_timeout_ms) {
+static int message_handler(TestController *test_controller, char *control_message, const char *expected_reply) {
     /* Helper function..... NOTE - DO FUNCTION COMMENT*/
+
+    // Get the configured reply timeout from the initialized controller
+    int control_reply_timeout_ms = test_controller->control_reply_timeout_ms;
+
+    // Select the default or indefinite wait value for controller_receive()
+    if (control_reply_timeout_ms == CONTROL_REPLY_TIMEOUT_DISABLED) {
+        control_reply_timeout_ms = 0;
+    }
+    else if (control_reply_timeout_ms <= 0) {
+        control_reply_timeout_ms = DEFAULT_CONTROL_REPLY_TIMEOUT_MS;
+    }
 
     // Define a buffer to store the received reply from the collector
     char received_reply[256];
@@ -384,7 +401,7 @@ static int message_handler(TestController *test_controller, char *control_messag
 //-------------------------------------------------------------------------------------------------------------------------------
 int control_handler(TestController *test_controller, TestParams *test_params) {
     /*  Function for handling the control actions based on the control type specified in the TestParams struct. It will send the
-        appropriate command to the collector machine based on the control type and parameters. */
+        appropriate command to the collector machine and use the controller's timeout when waiting for a reply. */
 
     // NOTE - THE START AND STOP SIGNALS NEED PROPERLY OPTIMISED BEFORE PR MERGE
 
@@ -404,7 +421,7 @@ int control_handler(TestController *test_controller, TestParams *test_params) {
             }
 
             // Send the GETREADY message and wait for the reply
-            if (message_handler(test_controller, get_ready_message, "READY", test_params->control_reply_timeout_ms) != 0) {
+            if (message_handler(test_controller, get_ready_message, "READY") != 0) {
                 return -1;
             }
 
@@ -413,7 +430,7 @@ int control_handler(TestController *test_controller, TestParams *test_params) {
         case 2:
             
             // Send the STOP command and wait for the reply
-            if (message_handler(test_controller, "STOP\n", "SAVED", test_params->control_reply_timeout_ms) != 0) {
+            if (message_handler(test_controller, "STOP\n", "SAVED") != 0) {
                 return -1;
             }
 

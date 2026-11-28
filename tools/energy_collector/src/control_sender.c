@@ -310,7 +310,7 @@ int parse_args(TestParams *test_params, ControllerInterfaces *controller_interfa
             case 'X':
 
                 // Validate and store the supplied reply timeout in milliseconds
-                if (parse_control_reply_timeout(optarg, &test_params->control_reply_timeout_ms) != 0) {
+                if (parse_control_reply_timeout(optarg, &controller_interfaces->control_reply_timeout_ms) != 0) {
                     output_help();
                     return -1;
                 }
@@ -397,7 +397,7 @@ int parse_args(TestParams *test_params, ControllerInterfaces *controller_interfa
 
     // Apply the default reply timeout when no custom value was provided
     if (custom_control_reply_timeout == 0) {
-        test_params->control_reply_timeout_ms = DEFAULT_CONTROL_REPLY_TIMEOUT_MS;
+        controller_interfaces->control_reply_timeout_ms = DEFAULT_CONTROL_REPLY_TIMEOUT_MS;
     }
 
     return 0;
@@ -525,6 +525,9 @@ int main(int argc, char *argv[]) {
         fprintf(stderr, "Failed to setup the environment.\n");
         return -1;
     }
+
+    // Apply the configured reply timeout after initialising the controller
+    test_controller.control_reply_timeout_ms = controller_interfaces.control_reply_timeout_ms;
 
     // Perform the control action based on the control type using the control handler utility function
     if (control_handler(&test_controller, &test_params) != 0) {

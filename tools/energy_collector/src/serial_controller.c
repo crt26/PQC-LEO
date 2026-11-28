@@ -151,12 +151,21 @@ int serial_controller_send(SerialController *serial_controller, char *message) {
         return -1;
     }
 
+    // Store the message length so the write result can be checked
+    size_t message_length = strlen(message);
+
     // Write the message to the control port
-    int status = sp_blocking_write(serial_controller->control_port, message, strlen(message), 1000);
+    int status = sp_blocking_write(serial_controller->control_port, message, message_length, 1000);
 
     // Check if the write was successful
     if (status < 0) {
         fprintf(stderr, "[ERROR] - Failed to write message to control port: %s\n", sp_last_error_message());
+        return -1;
+    }
+
+    // Ensure that the complete control message was written
+    if ((size_t)status != message_length) {
+        fprintf(stderr, "[ERROR] - Incomplete write to control port. Sent %d of %zu bytes.\n", status, message_length);
         return -1;
     }
 

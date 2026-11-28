@@ -495,7 +495,6 @@ int get_baseline(TestController *test_controller, TestParams *test_params) {
     baseline_params->test_algs = "baseline";
     baseline_params->run_num = 1;
     baseline_params->polling_rate = test_params->polling_rate;
-    baseline_params->control_reply_timeout_ms = test_params->control_reply_timeout_ms;
 
     // Send the GETREADY message to the server
     if (control_handler(test_controller, baseline_params) != 0) {
@@ -919,7 +918,6 @@ int test_handler(TestController *test_controller) {
         .iterations = 1000,
         .run_num = 0,
         .polling_rate = 0.0f,
-        .control_reply_timeout_ms = control_reply_timeout_ms,
     };
 
     // Get the testing options from the user and populate the test_params struct
@@ -1027,6 +1025,9 @@ int main(int argc, char *argv[]) {
         fprintf(stderr, "[ERROR] - Failed to setup the environment.\n");
         return -1;
     }
+
+    // Apply the configured reply timeout after initialising the controller
+    test_controller.control_reply_timeout_ms = control_reply_timeout_ms;
 
     // Initialise the Liboqs library
     OQS_init();
