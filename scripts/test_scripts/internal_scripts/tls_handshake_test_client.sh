@@ -622,21 +622,17 @@ function pqc_tests() {
                                     >> "$output_path" 2>"$s_time_error_file"
                                 session_exit_code=$?
 
-                                # Check the process result and stderr output, then remove the temporary file
+                                # End testing and discard the measurement if the workload failed
                                 if ! check_s_time_errors "$session_exit_code" "$s_time_error_file"; then
-                                    session_exit_code=1
+                                    "$control_sender" --end-testing "${communication_flags[@]}"
+                                    control_signal "abort"
+                                    exit 1
                                 fi
 
                                 # Wait for the collector to save this measurement before continuing
                                 "$control_sender" -t "${communication_flags[@]}"
                                 exit_code=$?
                                 check_energy_controller_exit_code "$exit_code" "STOP" "$s_time_error_file"
-
-                                # If any session-ID test fails, mark attempt failed and retry entire combination
-                                if [ "$session_exit_code" -ne 0 ]; then
-                                    attempt_exit_code=1
-                                    break
-                                fi
 
                             done
 
@@ -815,21 +811,17 @@ function classic_tests() {
                                     >> "$output_path" 2>"$s_time_error_file"
                                 session_exit_code=$?
 
-                                # Check the process result and stderr output, then remove the temporary file
+                                # End testing and discard the measurement if the workload failed
                                 if ! check_s_time_errors "$session_exit_code" "$s_time_error_file"; then
-                                    session_exit_code=1
+                                    "$control_sender" --end-testing "${communication_flags[@]}"
+                                    control_signal "abort"
+                                    exit 1
                                 fi
 
                                 # Wait for the collector to save this measurement before continuing
                                 "$control_sender" -t "${communication_flags[@]}"
                                 exit_code=$?
                                 check_energy_controller_exit_code $exit_code "STOP" $s_time_error_file
-
-                                # If any session-ID test fails, mark attempt failed and retry entire combination
-                                if [ "$session_exit_code" -ne 0 ]; then
-                                    attempt_exit_code=1
-                                    break
-                                fi
 
                             done
 
