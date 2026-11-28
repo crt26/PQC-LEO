@@ -249,6 +249,9 @@ function set_test_env() {
         # Set the configurations in openssl.cnf file for PQC testing
         if ! "$util_scripts/configure_openssl_cnf.sh" $configure_mode; then
             echo "[ERROR] - Failed to modify OpenSSL configuration."
+            if [ "$ENABLE_ENERGY_TESTING" -eq 1 ]; then
+                abort_energy_testing 1
+            fi
             exit 1
         fi
 
@@ -276,8 +279,16 @@ function set_test_env() {
 
         # Set the configurations in openssl.cnf file for Hybrid-PQC testing
         if ! "$util_scripts/configure_openssl_cnf.sh" $configure_mode; then
+
+            # Output an error message to the terminal
             echo "[ERROR] - Failed to modify OpenSSL configuration."
+
+            # If energy testing is enabled, abort the testing and exit with a non-zero status
+            if [ "$ENABLE_ENERGY_TESTING" -eq 1 ]; then
+                abort_energy_testing 1
+            fi
             exit 1
+
         fi
 
     elif [ "$test_type" -eq 2 ]; then
@@ -316,8 +327,16 @@ function set_test_env() {
 
         # Set the configurations in openssl.cnf file for classic algorithm testing
         if ! "$util_scripts/configure_openssl_cnf.sh" $configure_mode; then
+
+            # Output an error message to the terminal
             echo "[ERROR] - Failed to modify OpenSSL configuration."
+
+            # If energy testing is enabled, abort the testing and exit with a non-zero status
+            if [ "$ENABLE_ENERGY_TESTING" -eq 1 ]; then
+                abort_energy_testing 1
+            fi
             exit 1
+
         fi
 
     fi
@@ -610,7 +629,7 @@ function pqc_tests() {
                                 # Create a temporary file for the s_time error output
                                 s_time_error_file=$(mktemp) || {
                                     echo "[ERROR] - Failed to create a temporary file for the s_time error output."
-                                    exit 1
+                                    abort_energy_testing 1
                                 }
 
                                 # Send control signal to energy collector to get ready for a new test
@@ -739,8 +758,16 @@ function classic_tests() {
 
                     # Ensure that the CA certificate for the current signature algorithm is present
                     if [[ ! -f "$classic_cert_file" ]]; then
+
+                        # Output an error message to the terminal
                         echo "[ERROR] - Missing classic CA certificate for signature algorithm: $classic_sig"
+
+                        # If energy testing is enabled, abort the testing and exit with a non-zero status
+                        if [ "$ENABLE_ENERGY_TESTING" -eq 1 ]; then
+                            abort_energy_testing 1
+                        fi
                         exit 1
+                        
                     fi
 
                     # Define the output file path based on various env flags and test type
@@ -799,7 +826,7 @@ function classic_tests() {
                                 # Create a temporary file for the s_time error output
                                 s_time_error_file=$(mktemp) || {
                                     echo "[ERROR] - Failed to create a temporary file for the s_time error output."
-                                    exit 1
+                                    abort_energy_testing 1
                                 }
 
                                 # Wait for READY before running OpenSSL s_time
@@ -910,7 +937,7 @@ function tls_client_test_entrypoint() {
         echo -e "Gathering baseline energy measurement (${ENERGY_BASELINE_DURATION:-60} seconds)...\n"
         get_baseline
         echo -e "Baseline energy measurement complete\n"
-        
+
     fi
 
     # Output the waiting message and begin the initial handshake
