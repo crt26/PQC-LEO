@@ -39,6 +39,7 @@ void output_help() {
     printf("-Q, --remote-ip=<ip>                            Specify the remote IP address for network communication\n");
     printf("-N, --custom-local-port=<port>                  Specify a custom local port for network communication\n");
     printf("-J, --custom-remote-port=<port>                 Specify a custom remote port for network communication\n");
+    printf("-X, --custom-control-reply-timeout=<ms>         Set the reply timeout in milliseconds (default: %d ms, 0 waits indefinitely)\n", DEFAULT_CONTROL_REPLY_TIMEOUT_MS);
     printf("-h, --help                                      Display the help message and exit\n");
 
 }
@@ -87,6 +88,7 @@ int parse_args(TestParams *test_params, ControllerInterfaces *controller_interfa
         {"custom-local-port", required_argument, 0, 'N'},
         {"custom-remote-port", required_argument, 0, 'J'},
         {"help", no_argument, 0, 'h'},
+        {"custom-control-reply-timeout", required_argument, 0, 'X'},
         {0, 0, 0, 0}
     };
 
@@ -94,12 +96,13 @@ int parse_args(TestParams *test_params, ControllerInterfaces *controller_interfa
     int option;
     int option_index = 0;
 
-    // Declare the local and remote custom port used flags
+    // Declare the flags for custom port numbers and reply timeout
     int custom_local_port = 0;
     int custom_remote_port = 0;
+    int custom_control_reply_timeout = 0;
 
     // Parse the command line arguments
-    while ((option = getopt_long(argc, argv, "steT:A:R:P:S:Z:L:Q:N:J:h", long_options, &option_index)) != -1) {
+    while ((option = getopt_long(argc, argv, "steT:A:R:P:S:Z:L:Q:N:J:h:X:", long_options, &option_index)) != -1) {
 
         // Determine which option is being processed
         switch (option) {
@@ -304,6 +307,19 @@ int parse_args(TestParams *test_params, ControllerInterfaces *controller_interfa
 
                 break;
 
+            case 'X':
+
+                // Validate and store the supplied reply timeout in milliseconds
+                if (parse_control_reply_timeout(optarg, &test_params->control_reply_timeout_ms) != 0) {
+                    output_help();
+                    return -1;
+                }
+
+                // Set the custom control reply timeout used flag
+                custom_control_reply_timeout = 1;
+
+                break;
+
             case 'h':
 
                 // Output the help message and exit successfully
@@ -377,6 +393,11 @@ int parse_args(TestParams *test_params, ControllerInterfaces *controller_interfa
     // Check if the remote port needs to be set to the default value
     if (custom_remote_port == 0) {
         controller_interfaces->remote_port = 26000;
+    }
+
+    // Apply the default reply timeout when no custom value was provided
+    if (custom_control_reply_timeout == 0) {
+        test_params->control_reply_timeout_ms = DEFAULT_CONTROL_REPLY_TIMEOUT_MS;
     }
 
     return 0;

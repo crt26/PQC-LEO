@@ -11,6 +11,9 @@ SPDX-License-Identifier: MIT
 #include <errno.h>
 #include "controller_api.h"
 
+// Default time to wait for a reply from the collector in milliseconds
+#define DEFAULT_CONTROL_REPLY_TIMEOUT_MS 10000
+
 /**
  * Holds control and test metadata extracted from CLI input or GETREADY messages.
  *
@@ -22,6 +25,7 @@ SPDX-License-Identifier: MIT
  * @param run_num Run number for the current test.
  * @param iterations Number of iterations configured for the run.
  * @param polling_rate Energy polling rate in milliseconds.
+ * @param control_reply_timeout_ms Timeout in milliseconds for control message replies. Use 0 to wait indefinitely.
  */
 typedef struct {
     char *control_method;
@@ -32,6 +36,7 @@ typedef struct {
     int run_num;
     int iterations;
     float polling_rate;
+    int control_reply_timeout_ms;
 } TestParams;
 
 /**
@@ -68,6 +73,15 @@ int check_port_availability(int port_number, const char *protocol);
  * @param port_number Output pointer where the validated port number will be stored.
  */
 void get_port_number(int *port_number);
+
+/**
+ * Parses a reply timeout in milliseconds. A value of 0 allows an indefinite wait.
+ *
+ * @param argument String containing the timeout value.
+ * @param timeout_ms Output pointer for the validated timeout.
+ * @return 0 on success or -1 if the value is invalid.
+ */
+int parse_control_reply_timeout(const char *argument, int *timeout_ms);
 
 /**
  * Parses a control message and extracts command and message fields from it.

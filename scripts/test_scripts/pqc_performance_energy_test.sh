@@ -23,11 +23,12 @@ function output_help() {
     # Output the supported options and their usage to the user
     echo "Usage: pqc_performance_energy_test.sh [options]"
     echo "Options:"
-    echo "--use-custom-sys-state                 Used to indicate that custom system state values should be set for the test instead of the default values"
-    echo "--use-custom-eng-control-ports         Enable the use of custom network control ports for energy testing control signalling"
-    echo "--energy-baseline-duration=<TIME>      Baseline measurement duration in positive whole seconds (default: 60)"
-    echo "--set-signing-message-length=<BYTES>   Set the length of the signing message in bytes (default: 50)"
-    echo "--help                                 Display the help message"
+    echo "--use-custom-sys-state                        Used to indicate that custom system state values should be set for the test instead of the default values"
+    echo "--use-custom-eng-control-ports                Enable the use of custom network control ports for energy testing control signalling"
+    echo "--energy-baseline-duration=<TIME>             Baseline measurement duration in positive whole seconds (default: 60)"
+    echo "--set-signing-message-length=<BYTES>          Set the length of the signing message in bytes (default: 50)"
+    echo "--custom-energy-control-reply-timeout=<MS>    Set the collector reply timeout in milliseconds (default: 10000 ms, 0 waits indefinitely)"
+    echo "--help                                        Display the help message"
     
 }
 
@@ -134,6 +135,20 @@ function parse_args() {
 
                 # Output notice on the use of the custom signing message length
                 echo -e "\n[NOTICE] - Custom signing message length set to $signing_message_length bytes. This may affect the energy testing results.\n"
+                shift
+                ;;
+
+            --custom-energy-control-reply-timeout=*)
+
+                # Extract the timeout value and check that it fits the tester's integer range
+                local reply_timeout_ms="${1#*=}"
+                if [[ ! "$reply_timeout_ms" =~ ^0*([0-9]{1,10})$ ]] || (( 10#${BASH_REMATCH[1]} > 2147483647 )); then
+                    echo "[ERROR] - Control reply timeout must be an integer between 0 and 2147483647 milliseconds." >&2
+                    exit 1
+                fi
+
+                # Pass the timeout using the computational energy tester's option name
+                custom_flags+=("--custom-control-reply-timeout=$reply_timeout_ms")
                 shift
                 ;;
 

@@ -8,10 +8,8 @@ control message tokenisation, GETREADY payload extraction/validation, and a cont
 handler that sends and receives messages using the configured controller backend.
 */
 
+#include <limits.h>
 #include "controller_utils.h"
-
-// Allow time for an in-flight meter poll and a fresh boundary reading
-#define CONTROL_REPLY_TIMEOUT_MS 10000
 
 //-------------------------------------------------------------------------------------------------------------------------------
 char* list_serial_ports() {
@@ -236,6 +234,28 @@ void get_port_number(int *port_number) {
 }
 
 //-------------------------------------------------------------------------------------------------------------------------------
+int parse_control_reply_timeout(const char *argument, int *timeout_ms) {
+    /*  Helper function for validating a reply timeout supplied on the command line and storing it in milliseconds. */
+
+    // Convert the supplied value to an integer and record where conversion stops
+    char *timeout_end_ptr;
+    errno = 0;
+    long captured_timeout = strtol(argument, &timeout_end_ptr, 10);
+
+    // Ensure that the entire value was parsed and fits the controller receive argument
+    if (timeout_end_ptr == argument || *timeout_end_ptr != '\0' || errno == ERANGE ||
+        captured_timeout < 0 || captured_timeout > INT_MAX) {
+        fprintf(stderr, "[ERROR] - Control reply timeout must be an integer between 0 and %d milliseconds.\n", INT_MAX);
+        return -1;
+    }
+
+    // Store the validated timeout for the caller
+    *timeout_ms = (int)captured_timeout;
+    return 0;
+
+}
+
+//-------------------------------------------------------------------------------------------------------------------------------
 static void free_message_elements(char **message_elements, size_t element_count) {
     /*  Internal helper function for freeing the message elements allocated before a parsing failure. */
 
@@ -327,7 +347,7 @@ int get_ready_formatter(TestParams *test_params, char *get_ready_message, size_t
 }
 
 //-------------------------------------------------------------------------------------------------------------------------------
-static int message_handler(TestController *test_controller, char *control_message, const char *expected_reply) {
+static int message_handler(TestController *test_controller, char *control_message, const char *expected_reply, int control_reply_timeout_ms) {
     /* Helper function..... NOTE - DO FUNCTION COMMENT*/
 
     // Define a buffer to store the received reply from the collector
@@ -339,8 +359,8 @@ static int message_handler(TestController *test_controller, char *control_messag
         return -1;
     }
 
-    // Wait for the reply from collector and store the received message
-    if (controller_receive(test_controller, received_reply, sizeof(received_reply), CONTROL_REPLY_TIMEOUT_MS) != 0) {
+    // Wait for the collector's reply using the configured timeout
+    if (controller_receive(test_controller, received_reply, sizeof(received_reply), control_reply_timeout_ms) != 0) {
         fprintf(stderr, "[ERROR] - Failed to receive %s from the energy collector.\n", expected_reply);
         return -1;
     }
@@ -384,7 +404,7 @@ int control_handler(TestController *test_controller, TestParams *test_params) {
             }
 
             // Send the GETREADY message and wait for the reply
-            if (message_handler(test_controller, get_ready_message, "READY") != 0) {
+            if (message_handler(test_controller, get_ready_message, "READY", test_params->control_reply_timeout_ms) != 0) {
                 return -1;
             }
 
@@ -393,7 +413,7 @@ int control_handler(TestController *test_controller, TestParams *test_params) {
         case 2:
             
             // Send the STOP command and wait for the reply
-            if (message_handler(test_controller, "STOP\n", "SAVED") != 0){
+            if (message_handler(test_controller, "STOP\n", "SAVED", test_params->control_reply_timeout_ms) != 0) {
                 return -1;
             }
 

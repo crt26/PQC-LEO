@@ -19,17 +19,18 @@ function output_help() {
     # Output the supported options and their usage to the user
     echo "Usage: pqc_tls_performance_test.sh [options]"
     echo "Options:"
-    echo "--server-control-port=<PORT>       Set the server control port             (1024-65535)"
-    echo "--client-control-port=<PORT>       Set the client control port             (1024-65535)"
-    echo "--s-server-port=<PORT>             Set the OpenSSL S_Server port           (1024-65535)"
-    echo "--control-sleep-time=<TIME>        Set the control sleep time in seconds   (integer or float)"
-    echo "--disable-control-sleep            Disable the control signal sleep time"
-    echo "--disable-result-parsing           Disable the result parsing for the test suite."
-    echo "--enable-energy-testing            Enable energy testing, ensure the power measurement device is connected and configured correctly"
-    echo "--energy-baseline-duration=<TIME>  Energy baseline measurement duration in positive whole seconds (default: 60; requires --enable-energy-testing)"
-    echo "--use-custom-eng-control-ports     Enable the use of custom network control ports for energy testing control signalling (requires --enable-energy-testing to be enabled)"
-    echo "--use-custom-sys-state             If performing energy testing, use custom system state values for the test instead of the default values."
-    echo "--help                             Display the help message"
+    echo "--server-control-port=<PORT>                  Set the server control port             (1024-65535)"
+    echo "--client-control-port=<PORT>                  Set the client control port             (1024-65535)"
+    echo "--s-server-port=<PORT>                        Set the OpenSSL S_Server port           (1024-65535)"
+    echo "--control-sleep-time=<TIME>                   Set the control sleep time in seconds   (integer or float)"
+    echo "--disable-control-sleep                       Disable the control signal sleep time"
+    echo "--disable-result-parsing                      Disable the result parsing for the test suite."
+    echo "--enable-energy-testing                       Enable energy testing, ensure the power measurement device is connected and configured correctly"
+    echo "--energy-baseline-duration=<TIME>             Energy baseline measurement duration in positive whole seconds (default: 60; requires --enable-energy-testing)"
+    echo "--custom-energy-control-reply-timeout=<MS>    Set the collector reply timeout in milliseconds (default: 10000 ms, 0 waits indefinitely). Requires --enable-energy-testing"
+    echo "--use-custom-eng-control-ports                Enable the use of custom network control ports for energy testing control signalling (requires --enable-energy-testing to be enabled)"
+    echo "--use-custom-sys-state                        If performing energy testing, use custom system state values for the test instead of the default values."
+    echo "--help                                        Display the help message"
 
 }
 
@@ -115,6 +116,18 @@ function parse_args {
 
                 # Set the flag to indicate that a custom energy baseline duration has been provided
                 energy_baseline_duration_arg_used="True"
+
+                shift
+                ;;
+
+            --custom-energy-control-reply-timeout=*)
+
+                # Extract the timeout value and check that it fits the control sender's integer range
+                control_reply_timeout_ms="${1#*=}"
+                if [[ ! "$control_reply_timeout_ms" =~ ^0*([0-9]{1,10})$ ]] || (( 10#${BASH_REMATCH[1]} > 2147483647 )); then
+                    echo "[ERROR] - Control reply timeout must be an integer between 0 and 2147483647 milliseconds." >&2
+                    exit 1
+                fi
 
                 shift
                 ;;
@@ -265,6 +278,13 @@ function parse_args {
     # If the energy baseline duration flag was passed, output a notice with the new duration value
     if [ "$energy_baseline_duration_arg_used" == "True" ]; then
         echo -e "[NOTICE] - Energy baseline duration set to $energy_baseline_duration seconds\n"
+    fi
+
+    # Ensure the collector reply timeout is only set when energy testing is enabled
+    if [[ -n "$control_reply_timeout_ms" ]] && [ "$enable_energy_testing" -eq 0 ]; then
+        echo "[ERROR] - The --custom-energy-control-reply-timeout flag requires energy testing to be enabled"
+        output_help
+        exit 1
     fi
 
     # Ensure that if the --use-custom-sys-state flag is used, energy testing is also enabled
@@ -930,7 +950,6 @@ function configure_control_method() {
                 # Output the selected serial port and set the communication flags
                 echo -e "Using serial port: $serial_port_name\n"
                 communication_flags=(-Z serial -S "$serial_port_name")
-                export COMMUNICATION_FLAGS="${communication_flags[*]}"
 
                 break
                 ;;
@@ -977,8 +996,6 @@ function configure_control_method() {
                 else
                     communication_flags=(-Z network -L "$local_ip" -Q "$remote_ip" -N "$local_port" -J "$remote_port")
                 fi
-                export COMMUNICATION_FLAGS="${communication_flags[*]}"
-
                 break
                 ;;
 
@@ -989,7 +1006,13 @@ function configure_control_method() {
 
         esac
 
-    done 
+    done
+
+    # Pass the communication flags and any custom reply timeout to the TLS handshake client
+    if [[ -n "$control_reply_timeout_ms" ]]; then
+        communication_flags+=("--custom-control-reply-timeout=$control_reply_timeout_ms")
+    fi
+    export COMMUNICATION_FLAGS="${communication_flags[*]}"
 
 }
 
@@ -1594,6 +1617,7 @@ function main() {
     enable_energy_testing=0
     energy_baseline_duration=60
     energy_baseline_duration_arg_used="False"
+    control_reply_timeout_ms=""
     use_custom_eng_control_ports=0
     sys_state_configure_flag="--set-default"
     custom_sys_state_arg_used="False"

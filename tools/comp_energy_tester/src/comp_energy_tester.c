@@ -25,6 +25,7 @@ test phase and manages liboqs initialisation and shutdown.
 int custom_net_ports = 0;
 static unsigned int energy_baseline_duration = 60;
 static size_t signing_message_length = 50;
+static int control_reply_timeout_ms = DEFAULT_CONTROL_REPLY_TIMEOUT_MS;
 
 //------------------------------------------------------------------------------------------------------------------------------ 
 void output_help() {
@@ -38,6 +39,7 @@ void output_help() {
     printf("-s, --skip-welcome-message                  Skip the welcome message on startup (useful for automated calling of the script)\n");
     printf("-b, --energy-baseline-duration=SECONDS      Baseline measurement duration in positive whole seconds (default: 60)\n");
     printf("-m, --set-signing-message-length=BYTES      Set the length of the signing message in bytes (default: 50)\n");
+    printf("-X, --custom-control-reply-timeout=<ms>     Set the reply timeout in milliseconds (default: %d ms, 0 waits indefinitely)\n", DEFAULT_CONTROL_REPLY_TIMEOUT_MS);
     printf("-h, --help                                  Display the help message and exit\n");
 
 }
@@ -54,6 +56,7 @@ void parse_args(int argc, char *argv[], int *display_welcome) {
         {"skip-welcome-message", no_argument, 0, 's'},
         {"set-signing-message-length", required_argument, 0, 'm'},
         {"energy-baseline-duration", required_argument, 0, 'b'},
+        {"custom-control-reply-timeout", required_argument, 0, 'X'},
         {"help", no_argument, 0, 'h'},
         {0, 0, 0, 0}
     };
@@ -63,7 +66,7 @@ void parse_args(int argc, char *argv[], int *display_welcome) {
     int option_index = 0;
 
     // Parse the command line arguments
-    while((option = getopt_long(argc, argv, "chsb:m:", long_options, &option_index)) != -1) {
+    while((option = getopt_long(argc, argv, "chsb:m:X:", long_options, &option_index)) != -1) {
 
         // Determine which option is being processed
         switch (option) {
@@ -121,6 +124,15 @@ void parse_args(int argc, char *argv[], int *display_welcome) {
                 break;
 
             }
+
+            case 'X':
+
+                // Validate and store the supplied reply timeout in milliseconds
+                if (parse_control_reply_timeout(optarg, &control_reply_timeout_ms) != 0) {
+                    exit(1);
+                }
+
+                break;
 
             case 'h':
 
@@ -483,6 +495,7 @@ int get_baseline(TestController *test_controller, TestParams *test_params) {
     baseline_params->test_algs = "baseline";
     baseline_params->run_num = 1;
     baseline_params->polling_rate = test_params->polling_rate;
+    baseline_params->control_reply_timeout_ms = test_params->control_reply_timeout_ms;
 
     // Send the GETREADY message to the server
     if (control_handler(test_controller, baseline_params) != 0) {
@@ -906,6 +919,7 @@ int test_handler(TestController *test_controller) {
         .iterations = 1000,
         .run_num = 0,
         .polling_rate = 0.0f,
+        .control_reply_timeout_ms = control_reply_timeout_ms,
     };
 
     // Get the testing options from the user and populate the test_params struct
