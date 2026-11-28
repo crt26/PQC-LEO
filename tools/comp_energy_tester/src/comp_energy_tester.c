@@ -858,7 +858,7 @@ int test_sig(const char *method_name, TestController *test_controller, TestParam
         if (OQS_SIG_verify(sig, message, message_len, signature, signature_len, public_key) != OQS_SUCCESS) {
             fprintf(stderr, "ERROR: OQS_SIG_verify failed during measurement\n");
             ret = -1;
-            break;
+            goto cleanup;
         }
     }
 

@@ -28,7 +28,7 @@ int custom_net_ports = 0;
 
 // Declare the shared thread variables used to pass one control command at a time
 static pthread_mutex_t control_lock = PTHREAD_MUTEX_INITIALIZER;
-static pthread_cond_t control_changed = PTHREAD_COND_INITIALIZER;
+static pthread_cond_t control_changed;
 static ControlCommand pending_command;
 static int command_pending;
 static int command_exit_status;
@@ -738,7 +738,7 @@ static int calculate_next_poll_time(useconds_t polling_rate, struct timespec *ne
         or -1 if the current time could not be read. */
 
     // Capture the current time so that it can be used to calculate what time the next poll should be
-    if (clock_gettime(CLOCK_REALTIME, next_poll_time) != 0) {
+    if (clock_gettime(CLOCK_MONOTONIC, next_poll_time) != 0) {
         fprintf(stderr, "[ERROR] - Failed to get the clock when calculating time to wait till next poll\n");
         return -1;
     }
@@ -942,12 +942,41 @@ int main(int argc, char *argv[]) {
     printf("Energy Metrics Collection\n");
     printf("-------------------------\n\n");
 
+    // Declare the attributes for the control condition variable
+    pthread_condattr_t control_condition_attributes;
+
+    // Initialise the control condition variable attributes
+    if (pthread_condattr_init(&control_condition_attributes) != 0) {
+        fprintf(stderr, "[ERROR] - Failed to initialise the control condition attributes.\n");
+        controller_close(&test_controller);
+        return -1;
+    }
+
+    // Set the condition variable clock to match the clock used for polling deadlines
+    int condition_exit_code = pthread_condattr_setclock(&control_condition_attributes, CLOCK_MONOTONIC);
+
+    // Initialise the control condition variable if the clock was set successfully
+    if (condition_exit_code == 0) {
+        condition_exit_code = pthread_cond_init(&control_changed, &control_condition_attributes);
+    }
+
+    // Release the control condition variable attributes
+    pthread_condattr_destroy(&control_condition_attributes);
+
+    // Check for errors when setting the clock or initialising the control condition variable
+    if (condition_exit_code != 0) {
+        fprintf(stderr, "[ERROR] - Failed to initialise the monotonic control condition variable.\n");
+        controller_close(&test_controller);
+        return -1;
+    }
+
     // Declare the thread IDs for the control listener and energy metrics collector threads
     pthread_t control_thread, metrics_thread;
 
     // Start the control listener thread
     if (pthread_create(&control_thread, NULL, control_listener_thread, &test_controller) != 0) {
         fprintf(stderr, "[ERROR] - Failed to create control listener thread.\n");
+        pthread_cond_destroy(&control_changed);
         controller_close(&test_controller);
         return -1;
     }
@@ -965,6 +994,7 @@ int main(int argc, char *argv[]) {
     pthread_join(metrics_thread, NULL);
 
     // Cleanup and exit
+    pthread_cond_destroy(&control_changed);
     controller_close(&test_controller);
     return control_failed ? EXIT_FAILURE : EXIT_SUCCESS; // NOTE - MAYBE CHANGE UP
 

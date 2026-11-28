@@ -17,6 +17,7 @@ sys_state_configure_flag="--set-default" # options (--set-default (default metho
 use_custom_control_ports=0 # flag for whether to use custom network control ports for energy collector communication (0 = no, 1 = yes)
 sys_state_set_ok=0
 trap_cleanup_done=0
+collector_needs_end=0
 energy_baseline_duration=60
 signing_message_length=50
 control_reply_timeout_ms=""
@@ -507,6 +508,11 @@ function trap_handler() {
     # Disable traps during cleanup to avoid recursive trap execution.
     trap - EXIT INT TERM
 
+    # End the collector session if testing exits before sending END
+    if [ "$collector_needs_end" -eq 1 ]; then
+        "$control_sender" --end-testing "${communication_flags[@]}"
+    fi
+
     # Restore the system state to its default setting
     sys_state_configure "test_end"
     cleanup_status=$?
@@ -706,6 +712,7 @@ function check_controller_exit_code() {
         echo "[ERROR] - Invalid handshake type has been passed to the check_controller_exit_code helper function"
 
         # Attempt to send the end command to the collector before exiting
+        collector_needs_end=0
         "$control_sender" --end-testing "${communication_flags[@]}"
         exit 1
 
@@ -716,6 +723,7 @@ function check_controller_exit_code() {
 
         # Attempt to the send the END command if needed and set the error type
         if [ "$handshake_type" != "END" ]; then
+            collector_needs_end=0
             "$control_sender" --end-testing "${communication_flags[@]}"
             error_type="$handshake_type handshake"
 
@@ -1572,6 +1580,7 @@ function main() {
 
     # Gather the baseline energy measurement
     echo -e "Gathering baseline energy measurement ($energy_baseline_duration seconds)...\n"
+    collector_needs_end=1
     get_baseline
     echo -e "Baseline energy measurement complete\n"
 
@@ -1595,6 +1604,7 @@ function main() {
     done
 
     # Send END testing message to the collector
+    collector_needs_end=0
     "$control_sender" --end-testing "${communication_flags[@]}"
     exit_code=$?
     check_controller_exit_code $exit_code "END"
