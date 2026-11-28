@@ -109,6 +109,20 @@ function setup_base_env() {
 }
 
 #-------------------------------------------------------------------------------------------------------------------------------
+function abort_energy_testing() {
+    # Function for ending the collector session and notifying the TLS server when energy testing is aborted.
+
+    # Disable signal traps during cleanup
+    trap - INT TERM
+
+    # End the collector session and notify the TLS server
+    "$control_sender" --end-testing "${communication_flags[@]}"
+    control_signal "abort"
+    exit "$1"
+
+}
+
+#-------------------------------------------------------------------------------------------------------------------------------
 function check_energy_controller_exit_code() {
     # Helper function for checking the result of an energy control command. If the command fails, it ends testing and
     # removes the temporary OpenSSL error file if one was supplied.
@@ -624,9 +638,7 @@ function pqc_tests() {
 
                                 # End testing and discard the measurement if the workload failed
                                 if ! check_s_time_errors "$session_exit_code" "$s_time_error_file"; then
-                                    "$control_sender" --end-testing "${communication_flags[@]}"
-                                    control_signal "abort"
-                                    exit 1
+                                    abort_energy_testing 1
                                 fi
 
                                 # Wait for the collector to save this measurement before continuing
@@ -813,9 +825,7 @@ function classic_tests() {
 
                                 # End testing and discard the measurement if the workload failed
                                 if ! check_s_time_errors "$session_exit_code" "$s_time_error_file"; then
-                                    "$control_sender" --end-testing "${communication_flags[@]}"
-                                    control_signal "abort"
-                                    exit 1
+                                    abort_energy_testing 1
                                 fi
 
                                 # Wait for the collector to save this measurement before continuing
@@ -892,9 +902,15 @@ function tls_client_test_entrypoint() {
 
     # Perform the baseline measurement if energy testing is enabled
     if [ "$ENABLE_ENERGY_TESTING" -eq 1 ]; then
+
+        # End the energy test if the client is interrupted
+        trap 'abort_energy_testing 130' INT
+        trap 'abort_energy_testing 143' TERM
+
         echo -e "Gathering baseline energy measurement (${ENERGY_BASELINE_DURATION:-60} seconds)...\n"
         get_baseline
         echo -e "Baseline energy measurement complete\n"
+        
     fi
 
     # Output the waiting message and begin the initial handshake
@@ -961,6 +977,7 @@ function tls_client_test_entrypoint() {
         "$control_sender" --end-testing "${communication_flags[@]}"
         exit_code=$?
         check_energy_controller_exit_code $exit_code "END"
+        trap - INT TERM
     fi
 
 }
