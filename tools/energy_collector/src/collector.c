@@ -563,6 +563,9 @@ void *control_listener_thread(void *arg) {
     TestController *test_controller = (TestController *)arg;
     printf("[NOTICE] - Waiting for first connection...\n");
 
+    // Reply to control failures unless the tester sent a one-way command
+    int send_error_reply = 1;
+
     // Loop to handle control signalling until testing is complete
     while (1) {
 
@@ -612,6 +615,7 @@ void *control_listener_thread(void *arg) {
 
             // Output the received message to the terminal and exit collection loop
             printf("[NOTICE] - Received END command, ending energy metrics collection...\n\n");
+            send_error_reply = 0;
             break;
 
         }
@@ -622,6 +626,7 @@ void *control_listener_thread(void *arg) {
 
             // Mark the session as failed before running the collection cleanup
             control_failed = 1;
+            send_error_reply = 0;
             break;
 
         }
@@ -659,8 +664,8 @@ void *control_listener_thread(void *arg) {
         control_failed = 1;
     }
 
-    // Send an ERROR message to the tester machine if a contorl action failed
-    if (control_failed == 1) {
+    // Send an ERROR message if a control action failed and a reply is expected
+    if (control_failed == 1 && send_error_reply) {
         controller_send(test_controller, "ERROR\n");
     }
 
@@ -820,8 +825,8 @@ void *collect_energy_metrics_thread(void *arg) {
                         break;
                     }
 
-                    // Open the metrics file for the current test being performed (NOTE - consider including in metrics file contorl function somehow)
-                    energy_collection.metrics_file = fopen(control_command.output_filepath, "w");
+                    // Open a new metrics file without overwriting a result (NOTE - consider including in metrics file contorl function somehow)
+                    energy_collection.metrics_file = fopen(control_command.output_filepath, "wx");
 
                     // Ensure that the metrics file opened successfully
                     if (energy_collection.metrics_file == NULL) {
@@ -866,8 +871,9 @@ void *collect_energy_metrics_thread(void *arg) {
 
                 case CONTROL_END:
 
-                    // Discard any incomplete measurement and report a previous polling failure
-                    if (close_metrics_file(&energy_collection, 1) != 0 || poll_read_failed) {
+                    // Fail the session if a measurement is still open or polling failed
+                    if (energy_collection.metrics_file != NULL || poll_read_failed) {
+                        close_metrics_file(&energy_collection, 1);
                         command_exit_code = -1;
                     }
                     break;
