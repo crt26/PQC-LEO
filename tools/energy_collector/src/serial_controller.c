@@ -154,6 +154,12 @@ int serial_controller_send(SerialController *serial_controller, char *message) {
     // Store the message length so the write result can be checked
     size_t message_length = strlen(message);
 
+    // Clear any queued replies before sending a new GETREADY command
+    if (strncmp(message, "GETREADY:", 9) == 0 && sp_flush(serial_controller->control_port, SP_BUF_INPUT) != SP_OK) {
+        fprintf(stderr, "[ERROR] - Failed to clear the serial control input before GETREADY.\n");
+        return -1;
+    }
+
     // Write the message to the control port
     int status = sp_blocking_write(serial_controller->control_port, message, message_length, 1000);
 

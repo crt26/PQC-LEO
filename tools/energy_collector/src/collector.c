@@ -975,6 +975,15 @@ int main(int argc, char *argv[]) {
         return -1;
     }
 
+    // If the control type is serial, clear any queued serial commands before the listener starts
+    if (strcmp(test_controller.control_type, "serial") == 0 &&
+        sp_flush(test_controller.serial_controller.control_port, SP_BUF_INPUT) != SP_OK) {
+        fprintf(stderr, "[ERROR] - Failed to clear the serial control input before listening.\n");
+        controller_close(&test_controller);
+        meter_close(&meter_device);
+        return EXIT_FAILURE;
+    }
+
     // Output the current task to the terminal
     printf("\n-------------------------\n");
     printf("Energy Metrics Collection\n");
