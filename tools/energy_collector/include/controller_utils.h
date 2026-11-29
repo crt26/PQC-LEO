@@ -12,7 +12,7 @@ SPDX-License-Identifier: MIT
 #include "controller_api.h"
 
 // Default time to wait for a reply from the collector in milliseconds
-#define DEFAULT_CONTROL_REPLY_TIMEOUT_MS 10000
+#define DEFAULT_CONTROL_REPLY_TIMEOUT_MS 30000
 
 /**
  * Holds control and test metadata extracted from CLI input or GETREADY messages.

@@ -27,7 +27,7 @@ function output_help() {
     echo "--disable-result-parsing                      Disable the result parsing for the test suite."
     echo "--enable-energy-testing                       Enable energy testing, ensure the power measurement device is connected and configured correctly"
     echo "--energy-baseline-duration=<TIME>             Energy baseline measurement duration in positive whole seconds (default: 60; requires --enable-energy-testing)"
-    echo "--custom-energy-control-reply-timeout=<MS>    Set the collector reply timeout in milliseconds (default: 10000 ms, 0 waits indefinitely). Requires --enable-energy-testing"
+    echo "--custom-energy-control-reply-timeout=<MS>    Set the collector reply timeout in milliseconds (default: 30000 ms, 0 waits indefinitely). Requires --enable-energy-testing"
     echo "--use-custom-eng-control-ports                Enable the use of custom network control ports for energy testing control signalling (requires --enable-energy-testing to be enabled)"
     echo "--use-custom-sys-state                        If performing energy testing, use custom system state values for the test instead of the default values."
     echo "--help                                        Display the help message"
