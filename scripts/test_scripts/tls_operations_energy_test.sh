@@ -574,7 +574,7 @@ function configure_control_method() {
 
                 # Output the selected serial port and set the communication flags
                 echo -e "Using serial port: $serial_port_name\n"
-                communication_flags=(-Z serial -S "$serial_port_name")
+                communication_flags=(--controller-method serial --serial-port "$serial_port_name")
 
                 break
                 ;;
@@ -604,10 +604,9 @@ function configure_control_method() {
                 fi
 
                 # Set the communication flags based on the user inputs and set communication parameters
-                if [ "$use_custom_control_ports" -eq 0 ]; then
-                    communication_flags=(-Z network -L "$local_ip" -Q "$remote_ip")
-                else
-                    communication_flags=(-Z network -L "$local_ip" -Q "$remote_ip" -N "$local_port" -J "$remote_port")
+                communication_flags=(--controller-method network --local-ip "$local_ip" --remote-ip "$remote_ip")
+                if [ "$use_custom_control_ports" -ne 0 ]; then
+                    communication_flags+=(--custom-local-port "$local_port" --custom-remote-port "$remote_port")
                 fi
 
                 break

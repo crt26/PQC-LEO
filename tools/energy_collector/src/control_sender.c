@@ -29,18 +29,18 @@ void output_help() {
     printf("-s, --start-test                                Send a test start message\n");
     printf("-t, --stop-test                                 Send a test stop message\n");
     printf("-e, --end-testing                               Send a message to end the entire testing session\n");
-    printf("-D, --abort-testing                             Send a message to abort the entire testing session\n");
+    printf("-a, --abort-testing                             Send a message to abort the entire testing session\n");
     printf("-T, --test-type=<type>                          Specify the test type (e.g., performance, tls_handshake, etc.)\n");
     printf("-A, --test-algs=<algs>                          Specify algorithm metadata (e.g., kem or sig@kem or sig@group@ciphersuite)\n");
     printf("-R, --run-num=<number>                          Specify the run number for the test (positive integer)\n");
     printf("-P, --polling-rate=<rate>                       Specify the polling rate in milliseconds (a value of 0 means no delays between polls)\n");
-    printf("-Z,  --controller-method=<serial|network>       Specify the control signalling method to use (serial or network)\n");
+    printf("-m, --controller-method=<serial|network>        Specify the control signalling method to use (serial or network)\n");
     printf("-S, --serial-port=<port>                        Specify the serial port to use for serial communication\n");
     printf("-L, --local-ip=<ip>                             Specify the local IP address for network communication\n");
-    printf("-Q, --remote-ip=<ip>                            Specify the remote IP address for network communication\n");
-    printf("-N, --custom-local-port=<port>                  Specify a custom local port for network communication\n");
-    printf("-J, --custom-remote-port=<port>                 Specify a custom remote port for network communication\n");
-    printf("-X, --custom-control-reply-timeout=<ms>         Set the reply timeout in milliseconds (default: %d ms, 0 means waits indefinitely)\n", DEFAULT_CONTROL_REPLY_TIMEOUT_MS);
+    printf("-H, --remote-ip=<ip>                            Specify the remote IP address for network communication\n");
+    printf("-l, --custom-local-port=<port>                  Specify a custom local port for network communication\n");
+    printf("-r, --custom-remote-port=<port>                 Specify a custom remote port for network communication\n");
+    printf("-w, --custom-control-reply-timeout=<ms>         Set the reply timeout in milliseconds (default: %d ms, 0 means waits indefinitely)\n", DEFAULT_CONTROL_REPLY_TIMEOUT_MS);
     printf("-h, --help                                      Display the help message and exit\n");
 
 }
@@ -78,19 +78,19 @@ int parse_args(TestParams *test_params, ControllerInterfaces *controller_interfa
         {"start-test", no_argument, 0, 's'},
         {"stop-test", no_argument, 0, 't'},
         {"end-testing", no_argument, 0, 'e'},
-        {"abort-testing", no_argument, 0, 'D'},
+        {"abort-testing", no_argument, 0, 'a'},
         {"test-type", required_argument, 0, 'T'},
         {"test-algs", required_argument, 0, 'A'},
         {"run-num", required_argument, 0, 'R'},
         {"polling-rate", required_argument, 0, 'P'},
         {"serial-port", required_argument, 0, 'S'},
-        {"controller-method", required_argument, 0, 'Z'},
+        {"controller-method", required_argument, 0, 'm'},
         {"local-ip", required_argument, 0, 'L'},
-        {"remote-ip", required_argument, 0, 'Q'},
-        {"custom-local-port", required_argument, 0, 'N'},
-        {"custom-remote-port", required_argument, 0, 'J'},
+        {"remote-ip", required_argument, 0, 'H'},
+        {"custom-local-port", required_argument, 0, 'l'},
+        {"custom-remote-port", required_argument, 0, 'r'},
         {"help", no_argument, 0, 'h'},
-        {"custom-control-reply-timeout", required_argument, 0, 'X'},
+        {"custom-control-reply-timeout", required_argument, 0, 'w'},
         {0, 0, 0, 0}
     };
 
@@ -104,7 +104,7 @@ int parse_args(TestParams *test_params, ControllerInterfaces *controller_interfa
     int custom_control_reply_timeout = 0;
 
     // Parse the command line arguments
-    while ((option = getopt_long(argc, argv, "steDT:A:R:P:S:Z:L:Q:N:J:h:X:", long_options, &option_index)) != -1) {
+    while ((option = getopt_long(argc, argv, "steaT:A:R:P:S:m:L:H:l:r:w:h", long_options, &option_index)) != -1) {
 
         // Determine which option is being processed
         switch (option) {
@@ -148,7 +148,7 @@ int parse_args(TestParams *test_params, ControllerInterfaces *controller_interfa
                 test_params->control_type = 3;
                 break;
 
-            case 'D':
+            case 'a':
 
                 // Ensure that the control type has not already been set
                 if (test_params->control_type != 0) {
@@ -225,7 +225,7 @@ int parse_args(TestParams *test_params, ControllerInterfaces *controller_interfa
 
                 break;
 
-            case 'Z':
+            case 'm':
 
                 // Store the control method
                 test_params->control_method = optarg;
@@ -260,7 +260,7 @@ int parse_args(TestParams *test_params, ControllerInterfaces *controller_interfa
 
                 break;
 
-            case 'Q':
+            case 'H':
 
                 // Store the user provided remote IP address
                 controller_interfaces->remote_ip = optarg;
@@ -281,7 +281,7 @@ int parse_args(TestParams *test_params, ControllerInterfaces *controller_interfa
 
                 break;
 
-            case 'N':
+            case 'l':
 
                 // Store the custom local port number
                 controller_interfaces->local_port = atoi(optarg);
@@ -305,7 +305,7 @@ int parse_args(TestParams *test_params, ControllerInterfaces *controller_interfa
 
                 break;
 
-            case 'J':
+            case 'r':
 
                 // Store the custom remote port number
                 controller_interfaces->remote_port = atoi(optarg);
@@ -322,7 +322,7 @@ int parse_args(TestParams *test_params, ControllerInterfaces *controller_interfa
 
                 break;
 
-            case 'X':
+            case 'w':
 
                 // Validate and store the supplied reply timeout in milliseconds
                 if (parse_control_reply_timeout(optarg, &controller_interfaces->control_reply_timeout_ms) != 0) {
