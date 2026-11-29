@@ -446,6 +446,16 @@ int control_handler(TestController *test_controller, TestParams *test_params) {
 
             return 0;
 
+        case 4:
+
+            // Send the ABORT command without waiting for a reply
+            if (controller_send(test_controller, "ABORT\n") != 0) {
+                fprintf(stderr, "[ERROR] - Failed to send the abort command.\n");
+                return -1;
+            }
+
+            return 0;
+
         default:
 
             // Output an error message for an invalid control type and return failure

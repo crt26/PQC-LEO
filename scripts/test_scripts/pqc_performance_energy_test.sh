@@ -426,6 +426,13 @@ function main() {
 
     # Pass the requested overrides and skip the tester's duplicate welcome banner.
     taskset -c "$TARGET_CPU_CORE" "$comp_tester_bin" -s "${custom_flags[@]}"
+    exit_status=$?
+
+    # Check the exit status of the tester and output an appropriate message to the user
+    if [ $exit_status -ne 0 ]; then
+        echo -e "[ERROR] - Comp energy tester exited with status $exit_status, please check the output above for details."
+        exit $exit_status
+    fi
     
 }
 main "$@"

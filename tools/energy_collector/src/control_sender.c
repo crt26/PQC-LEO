@@ -3,7 +3,7 @@ Copyright (c) 2023-2026 Callum Turino
 SPDX-License-Identifier: MIT
 
 This program implements the PQC-LEO control sender utility. It parses command-line
-arguments for test control actions (START, STOP, END), validates required test and
+arguments for test control actions (START, STOP, END, ABORT), validates required test and
 controller parameters, configures the selected control interface (serial or network),
 and transmits formatted control messages to the collector. It supports explicit test
 metadata input (type, algorithms, run number, polling rate) and provides help/error
@@ -29,6 +29,7 @@ void output_help() {
     printf("-s, --start-test                                Send a test start message\n");
     printf("-t, --stop-test                                 Send a test stop message\n");
     printf("-e, --end-testing                               Send a message to end the entire testing session\n");
+    printf("-D, --abort-testing                             Send a message to abort the entire testing session\n");
     printf("-T, --test-type=<type>                          Specify the test type (e.g., performance, tls_handshake, etc.)\n");
     printf("-A, --test-algs=<algs>                          Specify algorithm metadata (e.g., kem or sig@kem or sig@group@ciphersuite)\n");
     printf("-R, --run-num=<number>                          Specify the run number for the test (positive integer)\n");
@@ -39,7 +40,7 @@ void output_help() {
     printf("-Q, --remote-ip=<ip>                            Specify the remote IP address for network communication\n");
     printf("-N, --custom-local-port=<port>                  Specify a custom local port for network communication\n");
     printf("-J, --custom-remote-port=<port>                 Specify a custom remote port for network communication\n");
-    printf("-X, --custom-control-reply-timeout=<ms>         Set the reply timeout in milliseconds (default: %d ms, 0 waits indefinitely)\n", DEFAULT_CONTROL_REPLY_TIMEOUT_MS);
+    printf("-X, --custom-control-reply-timeout=<ms>         Set the reply timeout in milliseconds (default: %d ms, 0 means waits indefinitely)\n", DEFAULT_CONTROL_REPLY_TIMEOUT_MS);
     printf("-h, --help                                      Display the help message and exit\n");
 
 }
@@ -77,6 +78,7 @@ int parse_args(TestParams *test_params, ControllerInterfaces *controller_interfa
         {"start-test", no_argument, 0, 's'},
         {"stop-test", no_argument, 0, 't'},
         {"end-testing", no_argument, 0, 'e'},
+        {"abort-testing", no_argument, 0, 'D'},
         {"test-type", required_argument, 0, 'T'},
         {"test-algs", required_argument, 0, 'A'},
         {"run-num", required_argument, 0, 'R'},
@@ -102,7 +104,7 @@ int parse_args(TestParams *test_params, ControllerInterfaces *controller_interfa
     int custom_control_reply_timeout = 0;
 
     // Parse the command line arguments
-    while ((option = getopt_long(argc, argv, "steT:A:R:P:S:Z:L:Q:N:J:h:X:", long_options, &option_index)) != -1) {
+    while ((option = getopt_long(argc, argv, "steDT:A:R:P:S:Z:L:Q:N:J:h:X:", long_options, &option_index)) != -1) {
 
         // Determine which option is being processed
         switch (option) {
@@ -145,7 +147,20 @@ int parse_args(TestParams *test_params, ControllerInterfaces *controller_interfa
                 // Set the control type and break
                 test_params->control_type = 3;
                 break;
-            
+
+            case 'D':
+
+                // Ensure that the control type has not already been set
+                if (test_params->control_type != 0) {
+                    fprintf(stderr, "[ERROR] - Cannot specify multiple control actions at once.\n");
+                    output_help();
+                    return -1;
+                }
+
+                // Set the control type and break
+                test_params->control_type = 4;
+                break;
+
             case 'T':
 
                 // Store the passed test type

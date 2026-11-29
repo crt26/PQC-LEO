@@ -685,18 +685,9 @@ int test_kem(const char *method_name, TestController *test_controller, TestParam
 
 cleanup:
 
-    // If an error occurred, attempt to send an END message to the collector
-    if (ret != 0) {
-
-        // Output the error message if it is not already been printed
-        if (error_message != NULL) {
-            fprintf(stderr, "[ERROR] - Failure in KEM testing: %s\n", error_message);
-        }
-
-        // Attempt to send the END message to the collector machine before doing final cleanup
-        test_params->control_type = 3;
-        control_handler(test_controller, test_params);
-
+    // Output the error message if it has not already been printed
+    if (ret != 0 && error_message != NULL) {
+        fprintf(stderr, "[ERROR] - Failure in KEM testing: %s\n", error_message);
     }
     
     // Perform the clean up operations
@@ -875,18 +866,9 @@ int test_sig(const char *method_name, TestController *test_controller, TestParam
 
 cleanup:
 
-    // If an error occurred, attempt to send an END message to the collector
-    if (ret != 0) {
-
-        // Output the error message if it is not already been printed
-        if (error_message != NULL) {
-            fprintf(stderr, "[ERROR] - Failure in KEM testing: %s\n", error_message);
-        }
-
-        // Attempt to send the END message to the collector machine before doing final cleanup
-        test_params->control_type = 3;
-        control_handler(test_controller, test_params);
-
+    // Output the error message if it has not already been printed
+    if (ret != 0 && error_message != NULL) {
+        fprintf(stderr, "[ERROR] - Failure in SIG testing: %s\n", error_message);
     }
 
     // Perform the cleanup operations
@@ -928,9 +910,9 @@ int test_handler(TestController *test_controller) {
     printf("Performing Energy Testing\n");
     printf("-------------------------\n\n");
 
-    // End the session if the idle measurement could not be started or saved
+    // Abort the session if the idle measurement could not be started or saved
     if (get_baseline(test_controller, &test_params) != 0) {
-        test_params.control_type = 3;
+        test_params.control_type = 4;
         control_handler(test_controller, &test_params);
         return -1;
     }
@@ -984,15 +966,19 @@ int test_handler(TestController *test_controller) {
 
     // Send the test END signal to the collector
     test_params.control_type = 3;
-    return control_handler(test_controller, &test_params);
+    if (control_handler(test_controller, &test_params) != 0) {
+        goto failure;
+    }
+
+    return 0;
 
 failure:
 
     // Output an error message for the failed test
     printf("[ERROR] - Test run %d failed, stoping testing\n", test_params.run_num);
 
-    // Attempt to send the test END signal to the collector
-    test_params.control_type = 3;
+    // Attempt to abort the collector session
+    test_params.control_type = 4;
     control_handler(test_controller, &test_params);
 
     return -1;

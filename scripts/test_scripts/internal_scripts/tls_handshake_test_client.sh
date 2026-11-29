@@ -115,8 +115,8 @@ function abort_energy_testing() {
     # Disable signal traps during cleanup
     trap - INT TERM
 
-    # End the collector session and notify the TLS server
-    "$control_sender" --end-testing "${communication_flags[@]}"
+    # Abort the collector session and notify the TLS server
+    "$control_sender" --abort-testing "${communication_flags[@]}"
     control_signal "abort"
     exit "$1"
 
@@ -124,7 +124,7 @@ function abort_energy_testing() {
 
 #-------------------------------------------------------------------------------------------------------------------------------
 function check_energy_controller_exit_code() {
-    # Helper function for checking the result of an energy control command. If the command fails, it ends testing and
+    # Helper function for checking the result of an energy control command. If the command fails, it aborts testing and
     # removes the temporary OpenSSL error file if one was supplied.
 
     # Store the passed argument variables locally
@@ -132,54 +132,31 @@ function check_energy_controller_exit_code() {
     local handshake_type=$2
     local passed_s_time_error_file=$3
 
-    # Ensure that the passed handshake type is valid
+    # Report an invalid handshake type or a failed command
     if [[ "$handshake_type" != "START" && "$handshake_type" != "STOP" && "$handshake_type" != "END" ]]; then
-
-        # Output an error message to the terminal for the incorrect passed type
         echo "[ERROR] - Invalid handshake type has been passed to the check_controller_exit_code helper function"
 
-        # Attempt to send the end command to the collector
-        "$control_sender" --end-testing "${communication_flags[@]}"
+    elif [ "$passed_exit_code" -ne 0 ]; then
+        echo "[ERROR] - The $handshake_type command to the energy collector failed, exiting testing."
 
-        # Remove the temporary OpenSSL error file if it exists
-        if [[ -n "$passed_s_time_error_file" && -f "$passed_s_time_error_file" ]]; then
-            rm -f "$passed_s_time_error_file"
-        fi
-
-        exit 1
-
+    else
+        return 0
+        
     fi
 
-    # Handle a failed energy control command
-    if [ $passed_exit_code -ne 0 ]; then
-
-        # End collection and notify the TLS server after a failed start or stop
-        if [ "$handshake_type" != "END" ]; then
-
-            # Ask the collector to end the current session
-            "$control_sender" --end-testing "${communication_flags[@]}"
-            error_type="$handshake_type handshake"
-
-            # Notify the TLS server that the client is ending the test
-            control_signal "abort"
-
-        else
-
-            error_type="END command"
-
-        fi
-
-        # Report which energy control command failed
-        echo "[ERROR] - The controller $handshake_type handshake with the collector machine, exiting testing."
-
-        # Remove the temporary OpenSSL error file if it exists
-        if [[ -n "$passed_s_time_error_file" && -f "$passed_s_time_error_file" ]]; then
-            rm -f "$passed_s_time_error_file"
-        fi
-
-        exit 1
-
+    # Remove the temporary OpenSSL error file if it exists
+    if [[ -n "$passed_s_time_error_file" && -f "$passed_s_time_error_file" ]]; then
+        rm -f "$passed_s_time_error_file"
     fi
+
+    # If END failed, try to abort the collector session after the TLS tests have finished
+    if [ "$handshake_type" == "END" ]; then
+        "$control_sender" --abort-testing "${communication_flags[@]}"
+        exit 1
+    fi
+
+    # Abort the energy collection and notify the TLS server
+    abort_energy_testing 1
 
 }
 
@@ -655,12 +632,12 @@ function pqc_tests() {
                                     >> "$output_path" 2>"$s_time_error_file"
                                 session_exit_code=$?
 
-                                # Wait for the collector to save this measurement before continuing
+                                # Stop energy collection before checking the s_time result
                                 "$control_sender" -t "${communication_flags[@]}"
                                 exit_code=$?
                                 check_energy_controller_exit_code "$exit_code" "STOP" "$s_time_error_file"
 
-                                # End testing and discard the measurement if the workload failed
+                                # Abort the session if the workload failed
                                 if ! check_s_time_errors "$session_exit_code" "$s_time_error_file"; then
                                     abort_energy_testing 1
                                 fi
@@ -850,12 +827,12 @@ function classic_tests() {
                                     >> "$output_path" 2>"$s_time_error_file"
                                 session_exit_code=$?
 
-                                # Wait for the collector to save this measurement before continuing
+                                # Stop energy collection before checking the s_time result
                                 "$control_sender" -t "${communication_flags[@]}"
                                 exit_code=$?
-                                check_energy_controller_exit_code $exit_code "STOP" $s_time_error_file
+                                check_energy_controller_exit_code "$exit_code" "STOP" "$s_time_error_file"
 
-                                # End testing and abort the testing session
+                                # Abort the session if the workload failed
                                 if ! check_s_time_errors "$session_exit_code" "$s_time_error_file"; then
                                     echo "[ERROR] - s_time process failed for session type: $session_id, aborting testing"
                                     abort_energy_testing 1
@@ -931,7 +908,7 @@ function tls_client_test_entrypoint() {
     # Perform the baseline measurement if energy testing is enabled
     if [ "$ENABLE_ENERGY_TESTING" -eq 1 ]; then
 
-        # End the energy test if the client is interrupted
+        # Abort the energy test if the client is interrupted
         trap 'abort_energy_testing 130' INT
         trap 'abort_energy_testing 143' TERM
 

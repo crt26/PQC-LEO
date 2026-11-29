@@ -17,7 +17,7 @@ sys_state_configure_flag="--set-default" # options (--set-default (default metho
 use_custom_control_ports=0 # flag for whether to use custom network control ports for energy collector communication (0 = no, 1 = yes)
 sys_state_set_ok=0
 trap_cleanup_done=0
-collector_needs_end=0
+collector_needs_cleanup=0
 energy_baseline_duration=60
 signing_message_length=50
 control_reply_timeout_ms=""
@@ -508,9 +508,9 @@ function trap_handler() {
     # Disable traps during cleanup to avoid recursive trap execution.
     trap - EXIT INT TERM
 
-    # End the collector session if testing exits before sending END
-    if [ "$collector_needs_end" -eq 1 ]; then
-        "$control_sender" --end-testing "${communication_flags[@]}"
+    # Abort the collector session if testing exits before END is sent successfully
+    if [ "$collector_needs_cleanup" -eq 1 ]; then
+        "$control_sender" --abort-testing "${communication_flags[@]}"
     fi
 
     # Restore the system state to its default setting
@@ -699,7 +699,8 @@ function get_test_options() {
 
 #-------------------------------------------------------------------------------------------------------------------------------
 function check_controller_exit_code() {
-    # Helper function for ......
+    # Helper function for checking the result of a collector command. If the command fails, the script exits and its trap
+    # aborts the collector session.
 
     # Store the passed argument variables locally
     local passed_exit_code=$1
@@ -710,10 +711,6 @@ function check_controller_exit_code() {
 
         # Output an error message to the terminal for the incorrect passed type
         echo "[ERROR] - Invalid handshake type has been passed to the check_controller_exit_code helper function"
-
-        # Attempt to send the end command to the collector before exiting
-        collector_needs_end=0
-        "$control_sender" --end-testing "${communication_flags[@]}"
         exit 1
 
     fi
@@ -721,19 +718,8 @@ function check_controller_exit_code() {
     # Check if the passed exit code was successful
     if [ $passed_exit_code -ne 0 ]; then
 
-        # Attempt to the send the END command if needed and set the error type
-        if [ "$handshake_type" != "END" ]; then
-            collector_needs_end=0
-            "$control_sender" --end-testing "${communication_flags[@]}"
-            error_type="$handshake_type handshake"
-
-        else
-            error_type="END command"
-            
-        fi
-
         # Output the error message to the terminal and exit
-        echo "[ERROR] - The controller $handshake_type handshake with the collector machine, exiting testing."
+        echo "[ERROR] - The $handshake_type command to the energy collector failed, exiting testing."
         exit 1
         
     fi
@@ -856,7 +842,6 @@ function create_common_files() {
         # Create the fixed random message for signing/verification testing
         if ! head -c "$signing_message_length" /dev/urandom > "$msg_path"; then
             echo "[ERROR] - Failed to generate the $signing_message_length-byte signing message for $testing_alg." >&2
-            "$control_sender" --end-testing "${communication_flags[@]}"
             exit 1
         fi
 
@@ -890,7 +875,6 @@ function create_common_files() {
         # Create the fixed random message for signing/verification testing
         if ! head -c "$signing_message_length" /dev/urandom > "$msg_path"; then
             echo "[ERROR] - Failed to generate the $signing_message_length-byte signing message for $testing_alg." >&2
-            "$control_sender" --end-testing "${communication_flags[@]}"
             exit 1
         fi
 
@@ -1580,7 +1564,7 @@ function main() {
 
     # Gather the baseline energy measurement
     echo -e "Gathering baseline energy measurement ($energy_baseline_duration seconds)...\n"
-    collector_needs_end=1
+    collector_needs_cleanup=1
     get_baseline
     echo -e "Baseline energy measurement complete\n"
 
@@ -1604,10 +1588,10 @@ function main() {
     done
 
     # Send END testing message to the collector
-    collector_needs_end=0
     "$control_sender" --end-testing "${communication_flags[@]}"
     exit_code=$?
     check_controller_exit_code $exit_code "END"
+    collector_needs_cleanup=0
 
     # Output the test completion message to the terminal
     echo -e "\nAll testing runs completed"

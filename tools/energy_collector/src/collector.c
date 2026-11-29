@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT
 This script implements the PQC-LEO energy metric collector. It configures control signalling
 (serial or network), initialises the connected meter device, manages results storage, and runs
 threaded listeners for test control commands and energy metric polling. During execution, it
-handles GETREADY/STOP/END commands, writes sampled power data to per-test output files,
+handles GETREADY/STOP/END/ABORT commands, writes sampled power data to per-test output files,
 and coordinates clean shutdown of controller and collection resources.
 
 */
@@ -612,6 +612,16 @@ void *control_listener_thread(void *arg) {
 
             // Output the received message to the terminal and exit collection loop
             printf("[NOTICE] - Received END command, ending energy metrics collection...\n\n");
+            break;
+
+        }
+        else if (strcmp(msg_buffer, "ABORT") == 0) {
+
+            // Output the received message to the terminal
+            printf("[NOTICE] - Received ABORT command, cancelling energy metrics collection...\n\n");
+
+            // Mark the session as failed before running the collection cleanup
+            control_failed = 1;
             break;
 
         }
