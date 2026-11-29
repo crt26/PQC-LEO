@@ -655,15 +655,15 @@ function pqc_tests() {
                                     >> "$output_path" 2>"$s_time_error_file"
                                 session_exit_code=$?
 
-                                # End testing and discard the measurement if the workload failed
-                                if ! check_s_time_errors "$session_exit_code" "$s_time_error_file"; then
-                                    abort_energy_testing 1
-                                fi
-
                                 # Wait for the collector to save this measurement before continuing
                                 "$control_sender" -t "${communication_flags[@]}"
                                 exit_code=$?
                                 check_energy_controller_exit_code "$exit_code" "STOP" "$s_time_error_file"
+
+                                # End testing and discard the measurement if the workload failed
+                                if ! check_s_time_errors "$session_exit_code" "$s_time_error_file"; then
+                                    abort_energy_testing 1
+                                fi
 
                             done
 
@@ -850,15 +850,16 @@ function classic_tests() {
                                     >> "$output_path" 2>"$s_time_error_file"
                                 session_exit_code=$?
 
-                                # End testing and discard the measurement if the workload failed
-                                if ! check_s_time_errors "$session_exit_code" "$s_time_error_file"; then
-                                    abort_energy_testing 1
-                                fi
-
                                 # Wait for the collector to save this measurement before continuing
                                 "$control_sender" -t "${communication_flags[@]}"
                                 exit_code=$?
                                 check_energy_controller_exit_code $exit_code "STOP" $s_time_error_file
+
+                                # End testing and abort the testing session
+                                if ! check_s_time_errors "$session_exit_code" "$s_time_error_file"; then
+                                    echo "[ERROR] - s_time process failed for session type: $session_id, aborting testing"
+                                    abort_energy_testing 1
+                                fi
 
                             done
 

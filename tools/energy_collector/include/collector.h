@@ -33,6 +33,8 @@ typedef struct {
     useconds_t polling_rate;
     unsigned int start_mAh;
     unsigned int start_mWh;
+    unsigned int previous_mAh;
+    unsigned int previous_mWh;
     struct timespec start_time;
 } EnergyCollection;
 

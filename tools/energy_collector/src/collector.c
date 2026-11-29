@@ -671,12 +671,25 @@ static int write_energy_reading(MeterDevice *meter_device, EnergyCollection *ene
         return -1;
     }
 
-    // Store the initial values for the current operation
+    // Determine if the is poll is the first reading and store the starting values in the energy collection struct
     if (first_reading) {
         energy_collection->start_mAh = meter_reading.mAh;
         energy_collection->start_mWh = meter_reading.mWh;
         energy_collection->start_time = current_time;
+    } 
+    else {
+        
+        // Check if the meter counters have decreased since the last reading and return an error if they have
+        if (meter_reading.mWh < energy_collection->previous_mWh || meter_reading.mAh < energy_collection->previous_mAh) {
+            fprintf(stderr, "[ERROR] - Meter counter decreased during collection.\n");
+            return -1;
+        }
+
     }
+
+    // Keep the last valid counters so the next poll can detect a decrease before subtraction
+    energy_collection->previous_mWh = meter_reading.mWh;
+    energy_collection->previous_mAh = meter_reading.mAh;
 
     // Calculate elapsed time in milliseconds since the first reading (NOTE REVIEW)
     double elapsed_time_ms = (double)(current_time.tv_sec - energy_collection->start_time.tv_sec) * 1000.0
@@ -864,22 +877,8 @@ void *collect_energy_metrics_thread(void *arg) {
 
         }
 
-        // Release the control lock and poll the energy meter, saving the results
-        pthread_mutex_unlock(&control_lock);
-        if (write_energy_reading(meter_device, &energy_collection, 0) != 0) {
-
-            // Discard the measurement and stop if a periodic reading could not be saved
-            fprintf(stderr, "[ERROR] - Failed to record a periodic energy reading.\n");
-            close_metrics_file(&energy_collection, 1);
-            exit(EXIT_FAILURE);
-
-        }
-
-        // Lock the control lock so that shared control variables can be checked during poll wait
-        pthread_mutex_lock(&control_lock);
-
         // Check if a polling interval has been set and if no command is pending, wait before next poll
-        if (energy_collection.polling_rate != 0 && command_pending != 1) {
+        if (energy_collection.polling_rate != 0) {
 
             // Calculate the clock time for the next poll
             struct timespec next_poll_time;
@@ -893,11 +892,30 @@ void *collect_energy_metrics_thread(void *arg) {
 
             // Wait until either the next poll time has been reached or command has been submitted (releasing the control lock as well)
             int end_wait = 0;
-            while(command_pending != 1 && end_wait == 0){
+            while (!command_pending && end_wait == 0) {
                 end_wait = pthread_cond_timedwait(&control_changed, &control_lock, &next_poll_time);
             }
         
         }
+
+        // Handle the command at the top of the loop before starting another poll if a command is pending
+        if (command_pending) {
+            continue;
+        }
+
+        // Release the control lock and poll the energy meter, saving the results
+        pthread_mutex_unlock(&control_lock);
+        if (write_energy_reading(meter_device, &energy_collection, 0) != 0) {
+
+            // Discard the measurement and stop if a periodic reading could not be saved
+            fprintf(stderr, "[ERROR] - Failed to record a periodic energy reading.\n");
+            close_metrics_file(&energy_collection, 1);
+            exit(EXIT_FAILURE);
+
+        }
+
+        // Lock the control lock so that shared control variables can be checked during poll wait
+        pthread_mutex_lock(&control_lock);
 
     }
 
