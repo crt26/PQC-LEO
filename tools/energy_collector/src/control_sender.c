@@ -376,8 +376,8 @@ int parse_args(TestParams *test_params, ControllerInterfaces *controller_interfa
         return -1;
     }
 
-    // Check if the local port needs to be set to the default value and if it is available for use on the system
-    if (custom_local_port == 0) {
+    // Set and check the default local port when using network control
+    if (strcmp(test_params->control_method, "network") == 0 && custom_local_port == 0) {
 
         // Assign the default local port number
         controller_interfaces->local_port = 26001;
