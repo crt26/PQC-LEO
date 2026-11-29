@@ -777,6 +777,7 @@ void *collect_energy_metrics_thread(void *arg) {
     MeterDevice *meter_device = (MeterDevice *)arg;
     EnergyCollection energy_collection = {0};
     int poll_meter = 0;
+    int poll_read_failed = 0;
 
     // Loop to handle control commands and collect energy metrics until testing is complete
     pthread_mutex_lock(&control_lock);
@@ -802,9 +803,9 @@ void *collect_energy_metrics_thread(void *arg) {
 
                 case CONTROL_GETREADY:
 
-                    // Stop polling and ensure the previous operation closed its file
+                    // Stop polling and ensure the previous operation closed its file without a polling failure
                     poll_meter = 0;
-                    if (energy_collection.metrics_file != NULL) {
+                    if (poll_read_failed || energy_collection.metrics_file != NULL) {
                         command_exit_code = -1;
                         break;
                     }
@@ -855,8 +856,10 @@ void *collect_energy_metrics_thread(void *arg) {
 
                 case CONTROL_END:
 
-                    // Discard any incomplete measurement and end the session
-                    command_exit_code = close_metrics_file(&energy_collection, 1);
+                    // Discard any incomplete measurement and report a previous polling failure
+                    if (close_metrics_file(&energy_collection, 1) != 0 || poll_read_failed) {
+                        command_exit_code = -1;
+                    }
                     break;
             
             }
@@ -907,10 +910,11 @@ void *collect_energy_metrics_thread(void *arg) {
         pthread_mutex_unlock(&control_lock);
         if (write_energy_reading(meter_device, &energy_collection, 0) != 0) {
 
-            // Discard the measurement and stop if a periodic reading could not be saved
+            // Discard the failed measurement and wait for the next control command
             fprintf(stderr, "[ERROR] - Failed to record a periodic energy reading.\n");
             close_metrics_file(&energy_collection, 1);
-            exit(EXIT_FAILURE);
+            poll_read_failed = 1;
+            poll_meter = 0;
 
         }
 
