@@ -634,7 +634,7 @@ void *control_listener_thread(void *arg) {
 
             // Output error to terminal for unknown command and set the control failed flag
             fprintf(stderr, "[ERROR] - Unknown command received: %s\n", msg_buffer);
-            control_failed = 1; // NOTE - check why and what this is used for 
+            control_failed = 1;
             break;
 
         }
@@ -642,7 +642,7 @@ void *control_listener_thread(void *arg) {
         // Send an ERROR code and end the session if GETREADY or STOP fails
         if (command_exit_code != 0) {
             fprintf(stderr, "[ERROR] - Failed to process %s.\n", msg_buffer);
-            control_failed = 1; // NOTE - check why and what this is used for
+            control_failed = 1;
             break;
         }
 
@@ -674,7 +674,6 @@ void *control_listener_thread(void *arg) {
 }
 
 //------------------------------------------------------------------------------------------------------------------------------
-// NOTE - Consider renaming function
 static int write_energy_reading(MeterDevice *meter_device, EnergyCollection *energy_collection, int first_reading) {
     /*  Function for polling the meter and writing the reading to the current metrics file. The first reading sets the
         starting time and energy values for the operation. */
@@ -706,7 +705,7 @@ static int write_energy_reading(MeterDevice *meter_device, EnergyCollection *ene
     energy_collection->previous_mWh = meter_reading.mWh;
     energy_collection->previous_mAh = meter_reading.mAh;
 
-    // Calculate elapsed time in milliseconds since the first reading (NOTE REVIEW)
+    // Calculate elapsed time in milliseconds since the first reading
     double elapsed_time_ms = (double)(current_time.tv_sec - energy_collection->start_time.tv_sec) * 1000.0
                            + (double)(current_time.tv_nsec - energy_collection->start_time.tv_nsec) / 1000000.0;
 
@@ -825,7 +824,7 @@ void *collect_energy_metrics_thread(void *arg) {
                         break;
                     }
 
-                    // Open a new metrics file without overwriting a result (NOTE - consider including in metrics file contorl function somehow)
+                    // Open a new metrics file without overwriting a result
                     energy_collection.metrics_file = fopen(control_command.output_filepath, "wx");
 
                     // Ensure that the metrics file opened successfully
@@ -1043,6 +1042,6 @@ int main(int argc, char *argv[]) {
     // Cleanup and exit
     pthread_cond_destroy(&control_changed);
     controller_close(&test_controller);
-    return control_failed ? EXIT_FAILURE : EXIT_SUCCESS; // NOTE - MAYBE CHANGE UP
+    return control_failed ? EXIT_FAILURE : EXIT_SUCCESS;
 
 }

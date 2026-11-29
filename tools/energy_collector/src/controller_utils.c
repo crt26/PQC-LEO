@@ -354,7 +354,8 @@ int get_ready_formatter(TestParams *test_params, char *get_ready_message, size_t
 
 //-------------------------------------------------------------------------------------------------------------------------------
 static int message_handler(TestController *test_controller, char *control_message, const char *expected_reply) {
-    /* Helper function..... NOTE - DO FUNCTION COMMENT*/
+    /*  Helper function for sending a control message to the collector and waiting for its reply using the configured timeout.
+        It returns 0 if the reply matches the expected response or -1 if the exchange fails. */
 
     // Get the configured reply timeout from the initialized controller
     int control_reply_timeout_ms = test_controller->control_reply_timeout_ms;
@@ -402,8 +403,6 @@ static int message_handler(TestController *test_controller, char *control_messag
 int control_handler(TestController *test_controller, TestParams *test_params) {
     /*  Function for handling the control actions based on the control type specified in the TestParams struct. It will send the
         appropriate command to the collector machine and use the controller's timeout when waiting for a reply. */
-
-    // NOTE - THE START AND STOP SIGNALS NEED PROPERLY OPTIMISED BEFORE PR MERGE
 
     // Determine which control action to perform based on the set control type
     switch (test_params->control_type) {
