@@ -48,17 +48,18 @@ Detailed usage instructions for the computational energy usage testing tool can 
 This header file contains the function declarations for the computational energy usage testing tool, as well as the necessary includes and definitions required for the implementation of the tool. The functions declared are only used within the comp_energy_tester.c source file, and are not intended to be used outside of the context of the computational energy usage testing tool.
 
 ### comp_energy_tester.c
-This program implements the PQC-LEO computational energy usage benchmarking tool. It configures the control channel to the energy collector, gathers test run options from the user, performs a baseline measurement, and executes KEM and signature benchmarking loops across the available liboqs algorithms. During execution, it coordinates GETREADY, START, and STOP control messaging for each test phase and manages Liboqs initialisation and shutdown.
+This program implements the PQC-LEO computational energy usage benchmarking tool. It configures the control channel to the energy collector, gathers test run options from the user, performs a baseline measurement, and executes KEM and signature benchmarking loops across the available Liboqs algorithms. For details on control signalling during testing, please refer to the [Collector Program Testing Process](../project_tools_guides/energy_collector_usage_guide.md#collector-program-testing-process).
 
 The program accepts the following command line arguments:
 
-| **Argument Shorthand** | **Argument Longhand**                  | **Functionality**                                                                            |
-|------------------------|----------------------------------------|----------------------------------------------------------------------------------------------|
-| `-c`                   | `--use-custom-net-control-ports`       | Use custom network control ports for energy testing control signalling                       |
-| `-b <TIME>`            | `--energy-baseline-duration=<TIME>`    | Set the energy baseline measurement duration in positive whole seconds (default: 60 seconds) |
-| `-m <BYTES>`           | `--set-signing-message-length=<BYTES>` | Set the message length in bytes for signing and verification tests (default: 50 bytes)       |
-| `-s`                   | `--skip-welcome-message`               | Skip the welcome message on startup (useful for automated calling of the script)             |
-| `-h`                   | `--help`                               | Display the help message                                                                     |
+| **Argument Shorthand** | **Argument Longhand**                  | **Functionality**                                                                                                 |
+|------------------------|----------------------------------------|-------------------------------------------------------------------------------------------------------------------|
+| `-c`                   | `--use-custom-net-control-ports`       | Use custom network control ports for energy testing control signalling                                            |
+| `-b <TIME>`            | `--energy-baseline-duration=<TIME>`    | Set the energy baseline measurement duration in positive whole seconds (default: 60 seconds)                      |
+| `-m <BYTES>`           | `--set-signing-message-length=<BYTES>` | Set the message length in bytes for signing and verification tests (default: 50 bytes)                            |
+| `-X <MS>`              | `--custom-control-reply-timeout=<MS>`  | Set how long the tester waits for control replies from the collector (default: 30000 ms, `0` waits indefinitely). |
+| `-s`                   | `--skip-welcome-message`               | Skip the welcome message on startup (useful for automated calling of the script)                                  |
+| `-h`                   | `--help`                               | Display the help message                                                                                          |
 
 ## Energy Usage Collector Tool
 The energy usage collector tools provide the necessary tools to perform energy usage testing for a variety of different testing scenarios. While the primary purpose of the tool is to perform energy usage testing for the various PQC algorithms supported by the PQC-LEO framework, it can be used to perform energy usage testing for any arbitrary testing scenario by utilising the controller and meter API functions included within the tool to coordinate the energy usage testing process and collect the results.
@@ -123,7 +124,7 @@ The `network_controller` source file provides an implementation of the test cont
 The `serial_controller` source file provides an implementation of the test controller API using serial communication methods. It includes functions for initialising the serial controller, sending control messages using serial communication, and closing the connection to the serial controller. The serial controller implementation may require additional setup and configuration on the system so that it can properly communicate with the target collector machine. For detailed usage instructions for the serial controller implementation of the test controller API, please refer to [Controller API Guide](./energy_collector_APIs/controller_api_guide.md).
 
 ### collector
-The `collector` program is a test orchestration script that utilises the meter API and controller API to perform energy usage testing for various different testing scenarios. This program is run on the designated collector machine, which is responsible for collecting the energy usage data using the meter API and coordinating the testing process by receiving the necessary control messages from the testing machine using the controller API. This program can be run in isolation, but an `energy_metric_collector.sh` script is included with PQC-LEO that provides an easy to use interface for automating energy usage testing using the `collector` program.
+The `collector` program utilises the meter API and controller API to perform energy usage testing on the designated collection machine. It records each measurement in a separate result file. The `energy_metric_collector.sh` script provides an interface for running the collector and will skip automatic result parsing if the collection session fails or is aborted.
 
 The script accepts the following command line arguments:
 
@@ -139,19 +140,21 @@ The `control_sender` program is a test orchestration script that utilises the co
 
 The script accepts the following command line arguments:
 
-| **Argument Shorthand** | **Argument Longhand**   | **Functionality**                                                                      |
-|------------------------|-------------------------|----------------------------------------------------------------------------------------|
-| `-s`                   | `--start-test`          | Send a test start message.                                                             |
-| `-t`                   | `--stop-test`           | Send a test stop message.                                                              |
-| `-e`                   | `--end-testing`         | Send a message to end the entire testing session.                                      |
-| `-T`                   | `--test-type `          | Specify the test type (e.g., performance, tls_handshake, etc.)                         |
-| `-A`                   | `--test-algs `          | Algorithm metadata; TLS handshakes use `sig@kem` or `sig@group@ciphersuite`.           |
-| `-R`                   | `--run-num `            | Specify the run number for the test (positive integer).                                |
-| `-P`                   | `--polling-rate `       | Specify the polling rate in milliseconds (a value of 0 means no delays between polls). |
-| `-Z`                   | `--controller-method `  | Specify the control signalling method to use (serial or network).                      |
-| `-S`                   | `--serial-port `        | Specify the serial port to use for serial communication.                               |
-| `-L`                   | `--local-ip `           | Specify the local IP address for network communication.                                |
-| `-Q`                   | `--remote-ip `          | Specify the remote IP address for network communication.                               |
-| `-N`                   | `--custom-local-port `  | Specify a custom local port for network communication.                                 |
-| `-J`                   | `--custom-remote-port ` | Specify a custom remote port for network communication.                                |
-| `-h`                   | `--help`                | Display the help message.                                                              |
+| **Argument Shorthand** | **Argument Longhand**                   | **Functionality**                                                                                                 |
+|------------------------|-----------------------------------------|-------------------------------------------------------------------------------------------------------------------|
+| `-s`                   | `--start-test`                          | Start a new measurement.                                                                                          |
+| `-t`                   | `--stop-test`                           | Finish the current measurement and save the result file.                                                          |
+| `-e`                   | `--end-testing`                         | End the session after the last measurement is saved.                                                              |
+| `-a`                   | `--abort-testing`                       | Abort the collection session.                                                                                     |
+| `-T`                   | `--test-type=<type>`                    | Specify the test type.                                                                                            |
+| `-A`                   | `--test-algs=<algs>`                    | Specify the algorithm metadata. TLS handshakes use `sig@kem` or `sig@group@ciphersuite`.                          |
+| `-R`                   | `--run-num=<number>`                    | Specify the run number (positive integer).                                                                        |
+| `-P`                   | `--polling-rate=<rate>`                 | Set the polling interval in milliseconds. Use `0` to poll without a delay.                                        |
+| `-m`                   | `--controller-method=<serial\|network>` | Select serial or network control signalling.                                                                      |
+| `-S`                   | `--serial-port=<port>`                  | Specify the serial control port.                                                                                  |
+| `-L`                   | `--local-ip=<ip>`                       | Specify the local IP address for network communication.                                                           |
+| `-H`                   | `--remote-ip=<ip>`                      | Specify the remote IP address for network communication.                                                          |
+| `-l`                   | `--custom-local-port=<port>`            | Specify the local UDP port (default: 26001).                                                                      |
+| `-r`                   | `--custom-remote-port=<port>`           | Specify the remote UDP port (default: 26000).                                                                     |
+| `-w`                   | `--custom-control-reply-timeout=<ms>`   | Set how long the tester waits for control replies from the collector (default: 30000 ms, `0` waits indefinitely). |
+| `-h`                   | `--help`                                | Display the help message.                                                                                         |

@@ -34,7 +34,7 @@ function output_help() {
     echo "--use-custom-net-control-ports                Use custom network control ports for energy collector communication"
     echo "--energy-baseline-duration=<TIME>             Baseline measurement duration in positive whole seconds (default: 60)"
     echo "--set-signing-message-length=<BYTES>          Set the length of the signing message in bytes (default: 50)"
-    echo "--custom-energy-control-reply-timeout=<MS>    Set the collector reply timeout in milliseconds (default: 30000 ms, 0 waits indefinitely)"
+    echo "--custom-energy-control-reply-timeout=<MS>    Set how long the tester waits for control replies from the collector (default: 30000 ms, 0 waits indefinitely)"
     echo "--help                                        Display the help message"
     
 }

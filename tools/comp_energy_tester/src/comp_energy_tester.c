@@ -39,7 +39,7 @@ void output_help() {
     printf("-s, --skip-welcome-message                  Skip the welcome message on startup (useful for automated calling of the script)\n");
     printf("-b, --energy-baseline-duration=SECONDS      Baseline measurement duration in positive whole seconds (default: 60)\n");
     printf("-m, --set-signing-message-length=BYTES      Set the length of the signing message in bytes (default: 50)\n");
-    printf("-X, --custom-control-reply-timeout=<ms>     Set the reply timeout in milliseconds (default: %d ms, 0 waits indefinitely)\n", DEFAULT_CONTROL_REPLY_TIMEOUT_MS);
+    printf("-X, --custom-control-reply-timeout=<ms>     Set how long the tester waits for control replies from the collector (default: %d ms, 0 waits indefinitely)\n", DEFAULT_CONTROL_REPLY_TIMEOUT_MS);
     printf("-h, --help                                  Display the help message and exit\n");
 
 }

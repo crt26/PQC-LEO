@@ -260,27 +260,32 @@ The script accepts the passing of various command-line arguments when called, wh
 
 **Accepted Script Arguments:**
 
-| **Flag**                            | **Description**                                                                                                                                          |
-|-------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `--server-control-port=<PORT>`      | Set the server control port   (1024-65535)                                                                                                               |
-| `--client-control-port=<PORT>`      | Set the client control port   (1024-65535)                                                                                                               |
-| `--s-server-port=<PORT>`            | Set the OpenSSL S_Server port (1024-65535)                                                                                                               |
-| `--control-sleep-time=<TIME>`       | Set the control sleep time in seconds (integer or float)                                                                                                 |
-| `--disable-control-sleep`           | Disable the control signal sleep time                                                                                                                    |
-| `--disable-result-parsing`          | Disable the automatic result parsing for the test suite                                                                                                  |
-| `--enable-energy-testing`           | Enable energy testing, ensure the power measurement device is connected and configured correctly                                                         |
-| `--use-custom-eng-control-ports`    | Enable the use of custom network control ports for energy testing control signalling (requires --enable-energy-testing to be enabled)                    |
-| `--use-custom-sys-state`            | If performing energy testing, use custom system state values for the test instead of the default values.                                                 |
-| `--energy-baseline-duration=<TIME>` | Set the energy baseline measurement duration in positive whole seconds (default: 60 seconds). Requires --enable-energy-testing to be enabled.            |
-| `--help`                            | Display the help message                                                                                                                                 |
+| **Flag**                                     | **Description**                                                                                                                                                     |
+|----------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `--server-control-port=<PORT>`               | Set the server control port   (1024-65535)                                                                                                                          |
+| `--client-control-port=<PORT>`               | Set the client control port   (1024-65535)                                                                                                                          |
+| `--s-server-port=<PORT>`                     | Set the OpenSSL S_Server port (1024-65535)                                                                                                                          |
+| `--control-sleep-time=<TIME>`                | Set the control sleep time in seconds (integer or float)                                                                                                            |
+| `--disable-control-sleep`                    | Disable the control signal sleep time                                                                                                                               |
+| `--disable-result-parsing`                   | Disable the automatic result parsing for the test suite                                                                                                             |
+| `--enable-energy-testing`                    | Enable energy testing, ensure the power measurement device is connected and configured correctly                                                                    |
+| `--use-custom-eng-control-ports`             | Enable the use of custom network control ports for energy testing control signalling (requires --enable-energy-testing to be enabled)                               |
+| `--use-custom-sys-state`                     | If performing energy testing, use custom system state values for the test instead of the default values.                                                            |
+| `--energy-baseline-duration=<TIME>`          | Set the energy baseline measurement duration in positive whole seconds (default: 60 seconds). Requires --enable-energy-testing to be enabled.                       |
+| `--custom-energy-control-reply-timeout=<MS>` | Set how long the tester waits for control replies from the collector (default: 30000 ms, `0` waits indefinitely). Requires `--enable-energy-testing` on the client. |
+| `--help`                                     | Display the help message                                                                                                                                            |
 
 ### tls_handshake_test_server.sh
 This script handles the server-side operations for the automated TLS handshake performance testing. It tests PQC and Hybrid-PQC digital signature/KEM pairings, as well as every configured classical digital signature, key-exchange-group, and ciphersuite combination. The script includes error handling and coordinates with the client to retry failed tests using control signalling. This script is intended to be called only by the `pqc_tls_performance_test.sh` script and **cannot be run manually**.
+
+If the client cancels testing, the script will stop any active OpenSSL server process and exit with an error.
 
 ### tls_handshake_test_client.sh
 This script handles the client-side operations for the automated TLS handshake performance testing. It tests PQC and Hybrid-PQC digital signature/KEM pairings, as well as every configured classical digital signature, key-exchange-group, and ciphersuite combination. The script includes error handling and coordinates with the server to retry failed tests using control signalling. This script is intended to be called only by the `pqc_tls_performance_test.sh` script and **cannot be run manually**.
 
 When energy usage testing is enabled, the client script will gather a baseline measurement before beginning the handshake tests. The duration is passed from the controller script through the `ENERGY_BASELINE_DURATION` environment variable. If this variable is unset or empty, the script will use the default duration of 60 seconds.
+
+If energy usage testing fails or is interrupted, the client script will attempt to cancel testing on both the collection machine and the TLS server.
 
 ### tls_speed_test.sh
 This script performs TLS cryptographic operation benchmarking with OpenSSL's `speed` command. It tests PQC and Hybrid-PQC digital signature and KEM operations implemented natively or through the OQS-Provider, together with a set of classical signature and key-exchange operations. Raw results are separated into `pqc`, `hybrid`, and `classic` speed directories. This script is intended to be called only by the `pqc_tls_performance_test.sh` script and **cannot be run manually**. It is only called if the machine or current shell has been designated as the client (depending on whether single-machine or separate-machine testing is performed).
@@ -309,7 +314,7 @@ The following dedicated scripts handle this functionality:
 Additionally, functionality is included within the `pqc_tls_performance_test.sh` and `tls_handshake_test_client.sh` scripts to provide automated TLS handshake energy usage evaluations. This section will describe the dedicated automation scripts.
 
 ### energy_metric_collector.sh
-This controller script provides automation for the energy metric collector device using the `collector` binary included within the `energy_collector` tool. The script provides an interactive configuration interface for collection parameters (test type, machine ID, test runs), manages result directories and pre-existing result handling, and invokes the energy collector binary. It supports PQC performance, TLS handshake, and TLS operations collection types. The script will also automatically call the parsing script to parse results into structured CSV files via the central parser once testing has completed. Whilst the `collector` binary can be used by itself, this script provides an easy solution for result collection, handling, and parsing compared to manual use of the binary.
+This controller script provides automation for the energy metric collector device using the `collector` binary included within the `energy_collector` tool. The script provides an interactive configuration interface for collection parameters (test type, machine ID, test runs), manages result directories and pre-existing result handling, and invokes the energy collector binary. It supports PQC performance, TLS handshake, and TLS operations collection types. When automatic parsing is enabled, the script will call the central parser to produce structured CSV files after collection has completed successfully. If collection fails or is aborted, the script will skip parsing and keep any previously saved raw result files.
 
 The `energy_collector` tool must be present within the PQC-LEO testing environment when calling this script, so please ensure that the relevant tools have been built using the `setup.sh` script. If the setup process sets that the energy tools should use the PQC-LEO OpenSSL build, the script will automatically configure the `LD_LIBRARY_PATH` to include the PQC-LEO OpenSSL build used by the energy tools.
 
@@ -323,30 +328,36 @@ The `energy_collector` tool must be present within the PQC-LEO testing environme
 ### pqc_performance_energy_test.sh
 This controller script provides automation for the PQC computational performance energy benchmarking. The script utilises the `comp_energy_tester` binary included within `comp_energy_tester` tool to perform PQC cryptographic operations using the Liboqs library whilst sending control signals to the collector machine, allowing energy usage metrics to be gathered for each individual KEM/sig algorithm's respective operations. The script will call the `comp_energy_tester` after configuring the environment and system performance state using the `system_state_configurer.sh` utility script. The script accepts command line flags to enable custom system state configuration and custom network control ports for energy collector communication, and restores system state upon completion or interruption.
 
+If a custom collector reply timeout is specified, the script will pass it to the `comp_energy_tester` binary. If the tester fails, the script will exit with the status returned by the binary.
+
 If the setup process sets that the energy tools should use the PQC-LEO OpenSSL build, the script will automatically configure the `LD_LIBRARY_PATH` to include the PQC-LEO OpenSSL build used by the energy tools.
 
 **Accepted Script Arguments:**
 
-| **Flag**                                | **Description**                                                                                           |
-|-----------------------------------------|-----------------------------------------------------------------------------------------------------------|
-| `--use-custom-sys-state`                | Used to indicate that custom system state values should be set for the test instead of the default values |
-| `--use-custom-eng-control-ports`        | Enable the use of custom network control ports for energy testing control signalling                      |
-| `--energy-baseline-duration=<TIME>`     | Set the energy baseline measurement duration in positive whole seconds (default: 60 seconds)              |
-| `--set-signing-message-length=<BYTES>`  | Set the message length in bytes for signing and verification tests (default: 50 bytes)                    |
-| `--help`                                | Display the help message                                                                                  |
+| **Flag**                                     | **Description**                                                                                                   |
+|----------------------------------------------|-------------------------------------------------------------------------------------------------------------------|
+| `--use-custom-sys-state`                     | Used to indicate that custom system state values should be set for the test instead of the default values         |
+| `--use-custom-eng-control-ports`             | Enable the use of custom network control ports for energy testing control signalling                              |
+| `--energy-baseline-duration=<TIME>`          | Set the energy baseline measurement duration in positive whole seconds (default: 60 seconds)                      |
+| `--custom-energy-control-reply-timeout=<MS>` | Set how long the tester waits for control replies from the collector (default: 30000 ms, `0` waits indefinitely). |
+| `--set-signing-message-length=<BYTES>`       | Set the message length in bytes for signing and verification tests (default: 50 bytes)                            |
+| `--help`                                     | Display the help message                                                                                          |
 
 ### tls_operations_energy_test.sh
 This controller script provides automation for TLS operations energy usage benchmarking. It measures the energy usage of PQC, Hybrid-PQC, and classical cryptographic operations performed directly through OpenSSL commands. The script tests key generation, encapsulation, and decapsulation for supported PQC/Hybrid-PQC KEMs; key generation, signing, and verification for PQC/Hybrid-PQC and classical signatures; and key generation and shared-secret derivation for classical key-exchange algorithms. It communicates with the collector device around each operation window, configures the system performance state through `system_state_configurer.sh`, and uses `oid_handler.sh` for PQC algorithms that require custom OID environment mappings. The script accepts command-line flags for custom system-state configuration and custom network control ports, and restores the system state on completion or interruption.
 
+If testing fails or is interrupted during collection, the script will attempt to cancel the collection session during cleanup.
+
 **Accepted Script Arguments:**
 
-| **Flag**                                | **Description**                                                                                           |
-|-----------------------------------------|-----------------------------------------------------------------------------------------------------------|
-| `--use-custom-sys-state`                | Used to indicate that custom system state values should be set for the test instead of the default values |
-| `--use-custom-net-control-ports`        | Enable the use of custom network control ports for energy collector communication.                        |
-| `--energy-baseline-duration=<TIME>`     | Set the energy baseline measurement duration in positive whole seconds (default: 60 seconds)              |
-| `--set-signing-message-length=<BYTES>`  | Set the message length in bytes for signing and verification tests (default: 50 bytes)                    |
-| `--help`                                | Display the help message                                                                                  |
+| **Flag**                                     | **Description**                                                                                                   |
+|----------------------------------------------|-------------------------------------------------------------------------------------------------------------------|
+| `--use-custom-sys-state`                     | Used to indicate that custom system state values should be set for the test instead of the default values         |
+| `--use-custom-net-control-ports`             | Enable the use of custom network control ports for energy collector communication.                                |
+| `--energy-baseline-duration=<TIME>`          | Set the energy baseline measurement duration in positive whole seconds (default: 60 seconds)                      |
+| `--custom-energy-control-reply-timeout=<MS>` | Set how long the tester waits for control replies from the collector (default: 30000 ms, `0` waits indefinitely). |
+| `--set-signing-message-length=<BYTES>`       | Set the message length in bytes for signing and verification tests (default: 50 bytes)                            |
+| `--help`                                     | Display the help message                                                                                          |
 
 ## Performance Data Parsing Scripts
 The project includes several Python scripts that handle automatic parsing of benchmarking results:

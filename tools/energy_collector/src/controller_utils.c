@@ -235,7 +235,7 @@ void get_port_number(int *port_number) {
 
 //-------------------------------------------------------------------------------------------------------------------------------
 int parse_control_reply_timeout(const char *argument, int *timeout_ms) {
-    /*  Helper function for validating a reply timeout supplied on the command line and storing it in milliseconds. */
+    /*  Helper function for validating a reply timeout value supplied on the command line and storing it in milliseconds. */
 
     // Convert the supplied value to an integer and record where conversion stops
     char *timeout_end_ptr;

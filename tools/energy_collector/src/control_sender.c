@@ -40,7 +40,7 @@ void output_help() {
     printf("-H, --remote-ip=<ip>                            Specify the remote IP address for network communication\n");
     printf("-l, --custom-local-port=<port>                  Specify a custom local port for network communication\n");
     printf("-r, --custom-remote-port=<port>                 Specify a custom remote port for network communication\n");
-    printf("-w, --custom-control-reply-timeout=<ms>         Set the reply timeout in milliseconds (default: %d ms, 0 means waits indefinitely)\n", DEFAULT_CONTROL_REPLY_TIMEOUT_MS);
+    printf("-w, --custom-control-reply-timeout=<ms>         Set how long the tester waits for control replies from the collector (default: %d ms, 0 waits indefinitely)\n", DEFAULT_CONTROL_REPLY_TIMEOUT_MS);
     printf("-h, --help                                      Display the help message and exit\n");
 
 }

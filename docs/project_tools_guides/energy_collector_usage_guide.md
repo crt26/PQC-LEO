@@ -107,6 +107,8 @@ The `collector` program is a test orchestration script that utilises the meter A
 ### Running the Collector Program
 This program is primarily designed to work with the supported energy meters and the control_sender test orchestration program included within the energy usage collector tools. When running the script manually, first please refer to the specific documentation for the energy meter you are using to setup the energy meter and collection machine appropriately. This information can be found in the [Supported Energy Meters](../energy_meter_guides/energy_meter_support.md) document for detailed information on the supported energy meters and their respective functionality. Furthermore, if you wish to integrate a new energy meter into the PQC-LEO framework, please refer to the [Integrating New Energy Meters](../developer_information/energy_collector_APIs/integrating_new_energy_meters.md) document for detailed information on how to integrate a new energy meter into the PQC-LEO framework.
 
+The account used to run the `collector` program must have permission to access the energy meter on the collection machine. The required setup depends on the selected meter and its connection method. For details, please refer to [Setting up the Energy Meter for Data Collection](../testing_tools_usage/pqc_energy_usage_testing.md#setting-up-the-energy-meter-for-data-collection).
+
 Once the collection environment is setup, you can run the `collector` program by running the following command from wherever the compiled binaries are located:
 
 ```bash
@@ -134,20 +136,24 @@ The program also allows for some of these parameters to be configured by passing
 | `-h`                   | `--help`                         | Display the help message                                                                     |
 
 ### Collector Program Testing Process
-The collector program will then wait for incoming control messages from the testing machine, which include the following:
+Once configured, the collector program will wait for incoming control messages from the testing machine.
 
-- `GETREADY` - This message includes the GETREADY command with additional test parameter metadata, which is used by the collector program to create the result file, and prepare the collector for the upcoming test. This message is sent by the testing machine before the test begins. Once this is complete the collector program sends a READY message back to the testing machine to signal that it is ready for the test to begin.
+- `GETREADY` - The testing machine sends this message with the test type, algorithm metadata, run number, and polling interval before the test begins. The collector program displays the received message, creates the result file, and polls the energy meter to establish the time, mWh, and mAh baselines. The collector program then enables periodic polling and sends `READY` to indicate that the test can begin.
 
-- `START` - This message includes the START command, which signals the collector program to start collecting energy usage metrics for the test. It will continue to poll the energy meter for data (at the specified polling rate included with the GETREADY message) until a STOP message is received.
+- `STOP` - The testing machine sends this message after the current test completes. The collector program will finish any poll in progress and write the reading to the current result file. It will then take a final reading and close the result file before sending `SAVED`, which informs the testing machine that it can now request the next measurement.
 
-- `STOP` - This message includes the STOP command, which signals the collector program to stop collecting energy usage metrics for the test. Once this message is received, the collector program will finalise the result file for the test that was just completed, and prepare for the next incoming GETREADY message for the next test.
+- `END` - The testing machine sends this message after all measurements have been saved. The collector will end the collection session successfully if no collection error has occurred. If a measurement is still open when the message is received, the collector will discard that measurement and exit with an error as a `STOP` message should have been sent first.
 
-- `END` - This message includes the END command, which signals the collector program that there are no more tests to be performed, and that it can finalise all result files and end the program.
+- `ABORT` - The testing machine sends this message when the collection session needs to be cancelled. The collector will discard any open measurement, keep the previously saved result files, and exit with an error.
 
-These messages are automatically handled by the `control_sender` program, but can be sent to the collector program manually as long as it is done using the correct formatting specified in the controller API documentation.
+If the collector fails to process a `GETREADY` or `STOP` message, it will send `ERROR` and end the collection session. If polling fails during a test, the collector will discard the current measurement and report the failure when it receives the next `STOP` or `GETREADY` message. The testing machine sends `END` and `ABORT` without waiting for a reply. If the collector exits with an error, the collection script will skip automatic result parsing.
+
+When using serial control signalling, the collector program clears queued input before it starts listening. The testing machine also clears queued replies immediately before sending each `GETREADY` message. Start sending control messages once the collector displays that it is waiting for its first connection.
+
+These messages are handled automatically by the `control_sender` program. For details on the message format when sending them directly, please refer to the [Controller API Guide](../developer_information/energy_collector_APIs/controller_api_guide.md#control_handler-function).
 
 ### Results Output
-Results from the testing process will be stored in the specified results directory, with each test having its own respective result file. The result files are formatted in a specific way to facilitate easy parsing of the energy usage data, with all necessary test parameter metadata included in the filename to allow for easy identification of the test parameters for each result file.
+Results from the testing process will be stored in the specified results directory, with each measurement having its own result file. The result filename includes the test parameters using the format `<test_type>_<test_algs>_<run_num>.txt`. Each measurement must use a unique combination of these values. If the result file already exists, `GETREADY` will fail and the collector will preserve the saved file.
 
 ## Control Sender Program Usage
 
@@ -159,13 +165,13 @@ This program is primarily designed to work with the `collector` test orchestrati
 
 - Which control signal method to be used
 - The configuration parameters for the selected control signal method
-- The type of control message to be sent (GETREADY, START, STOP, END)
+- The type of control message to be sent (`GETREADY`, `STOP`, `END`, or `ABORT`)
 - The test parameters to be included in the control messages being sent
 - Any additional configuration parameters
 
 Further details on this can be found in the next section.
 
-An example of how the `control_sender` program can be called to send a GETREADY message, wait for READY, and then send START to a collector machine is as follows:
+The example below shows how to call `control_sender` to send `GETREADY` and wait for the collector to reply `READY`.
 
 ```bash
 ./control_sender -s \
@@ -173,29 +179,35 @@ An example of how the `control_sender` program can be called to send a GETREADY 
   -A "ML-DSA-44" \
   -R "1" \
   -P "100" \
-  -Z "serial" \
+  -m "serial" \
   -S "/dev/ttyUSB0"
 ```
+
+Once the command has completed successfully, the test can be performed. After the test finishes, call `control_sender` with `--stop-test` and the same control signalling parameters to save the measurement. Use `--end-testing` once the final measurement has been saved. If testing fails or is stopped manually, use `--abort-testing` with the same control signalling parameters to cancel the collection session.
 
 ### Control Sender Program Command Line Arguments
 The `control_sender` program accepts the following command line arguments, which configure how the program behaves and what control messages it sends to the target collector machine:
 
-| **Argument Shorthand** | **Argument Longhand**   | **Functionality**                                                                      |
-|------------------------|-------------------------|----------------------------------------------------------------------------------------|
-| `-s`                   | `--start-test`          | Send a test start message.                                                             |
-| `-t`                   | `--stop-test`           | Send a test stop message.                                                              |
-| `-e`                   | `--end-testing`         | Send a message to end the entire testing session.                                      |
-| `-T`                   | `--test-type `          | Specify the test type (e.g., performance, tls_handshake, etc.)                         |
-| `-A`                   | `--test-algs `          | Algorithm metadata. TLS handshakes use `sig@kem` or `sig@group@ciphersuite`.           |
-| `-R`                   | `--run-num `            | Specify the run number for the test (positive integer).                                |
-| `-P`                   | `--polling-rate `       | Specify the polling rate in milliseconds (a value of 0 means no delays between polls). |
-| `-Z`                   | `--controller-method `  | Specify the control signalling method to use (serial or network).                      |
-| `-S`                   | `--serial-port `        | Specify the serial port to use for serial communication.                               |
-| `-L`                   | `--local-ip `           | Specify the local IP address for network communication.                                |
-| `-Q`                   | `--remote-ip `          | Specify the remote IP address for network communication.                               |
-| `-N`                   | `--custom-local-port `  | Specify a custom local port for network communication.                                 |
-| `-J`                   | `--custom-remote-port ` | Specify a custom remote port for network communication.                                |
-| `-h`                   | `--help`                | Display the help message.                                                              |
+| **Argument Shorthand** | **Argument Longhand**                   | **Functionality**                                                                                                 |
+|------------------------|-----------------------------------------|-------------------------------------------------------------------------------------------------------------------|
+| `-s`                   | `--start-test`                          | Send `GETREADY` and wait for `READY`.                                                                             |
+| `-t`                   | `--stop-test`                           | Send `STOP` and wait for `SAVED`.                                                                                 |
+| `-e`                   | `--end-testing`                         | End the session after the last measurement is saved.                                                              |
+| `-a`                   | `--abort-testing`                       | Abort the collection session.                                                                                     |
+| `-T`                   | `--test-type=<type>`                    | Specify the test type.                                                                                            |
+| `-A`                   | `--test-algs=<algs>`                    | Specify the algorithm metadata. TLS handshakes use `sig@kem` or `sig@group@ciphersuite`.                          |
+| `-R`                   | `--run-num=<number>`                    | Specify the run number (positive integer).                                                                        |
+| `-P`                   | `--polling-rate=<rate>`                 | Set the polling interval in milliseconds. Use `0` to poll without a delay.                                        |
+| `-m`                   | `--controller-method=<serial\|network>` | Select serial or network control signalling.                                                                      |
+| `-S`                   | `--serial-port=<port>`                  | Specify the serial control port.                                                                                  |
+| `-L`                   | `--local-ip=<ip>`                       | Specify the local IP address for network communication.                                                           |
+| `-H`                   | `--remote-ip=<ip>`                      | Specify the remote IP address for network communication.                                                          |
+| `-l`                   | `--custom-local-port=<port>`            | Specify the local UDP port (default: 26001).                                                                      |
+| `-r`                   | `--custom-remote-port=<port>`           | Specify the remote UDP port (default: 26000).                                                                     |
+| `-w`                   | `--custom-control-reply-timeout=<ms>`   | Set how long the tester waits for control replies from the collector (default: 30000 ms, `0` waits indefinitely). |
+| `-h`                   | `--help`                                | Display the help message.                                                                                         |
+
+When using `--start-test`, specify the test type, algorithm metadata, and run number. The default polling interval is `0`. The reply timeout applies to `READY` and `SAVED` when using either serial or network control signalling. The specified timeout must be a whole number from `0` to `2147483647` milliseconds.
 
 For TLS handshake energy collection, quote the `--test-algs` value and use one of the following formats:
 
