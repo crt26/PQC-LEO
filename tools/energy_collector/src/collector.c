@@ -591,6 +591,9 @@ void *control_listener_thread(void *arg) {
             // Define the reply message as READY
             reply_message = "READY\n";
 
+            // Output the received message to the terminal
+            printf("[NOTICE] - Received GETREADY message: %s\n", msg_buffer);
+
             // Submit the GETREADY command only after all parameters have been parsed
             if (get_ready_parser(msg_buffer, &get_ready_command) == 0) {
                 command_exit_code = submit_control_command(&get_ready_command);
