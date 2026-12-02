@@ -116,7 +116,7 @@ By default, the following ports are used for network-based control signalling wh
 | Collector Machine | 26000                |
 | Testing Machine   | 26001                |
 
-It is possible to alter the default ports used. Pass `--use-custom-eng-control-ports` to the computational or TLS handshake testing script, or `--use-custom-net-control-ports` to the TLS operations energy testing script, and provide the custom ports when prompted.
+For details on configuring custom network ports on the testing and collection machines, please refer to [Custom Control Signalling Ports](#custom-control-signalling-ports).
 
 During operation, the user will be prompted to enter the following information to configure the network-based communication channel when calling the automated testing scripts:
 
@@ -238,15 +238,23 @@ An example of using this flag when launching the testing script is as follows:
 ### Custom Control Signalling Ports
 By default, the automated testing scripts for energy usage evaluations use set UDP ports for network-based control signalling between the testing machine and the collection machine.
 
-However, it is possible to alter the default ports used for control signalling. Pass `--use-custom-eng-control-ports` to the computational or TLS handshake testing script, or `--use-custom-net-control-ports` to the TLS operations energy testing script, and provide the custom ports when prompted.
+On the testing machine, pass `--use-custom-eng-control-ports` to the energy testing script and provide the custom ports when prompted. For TLS handshake testing, pass this flag alongside `--enable-energy-testing` on the client machine.
 
-An example of using this flag when launching the testing script is as follows:
+The following example configures custom ports for computational energy usage testing.
 
-```
+```bash
 ./pqc_performance_energy_test.sh --use-custom-eng-control-ports
 ```
 
-To configure custom ports on the collection machine, call the standalone `collector` program with `--use-custom-net-control-ports`. The collection machine's local port should match the testing machine's remote port, and the collection machine's remote port should match the testing machine's local port. For details on the collector options, please refer to the [Energy Collector Tool Usage Guide](../project_tools_guides/energy_collector_usage_guide.md#configuring-the-collector-program).
+On the collection machine, pass the same flag to the collection script. Select network control signalling and enter the custom local and remote ports when prompted.
+
+```bash
+./energy_metric_collector.sh --use-custom-eng-control-ports
+```
+
+The collection machine's local port should match the testing machine's remote port, and the collection machine's remote port should match the testing machine's local port.
+
+The standalone `collector` program also accepts `--use-custom-eng-control-ports`. For details on the collector options, please refer to the [Energy Collector Tool Usage Guide](../project_tools_guides/energy_collector_usage_guide.md#configuring-the-collector-program).
 
 To use the project parser after running the collector directly, place the raw result files in `test_data/up_results/energy_test_results/<test_type>/machine_<id>` within the project directory. For details on the supported test types and filename requirements, please refer to the [Parsing Scripts Usage Guide](../performance_results/parsing_scripts_usage_guide.md#additional-information-on-energy-usage-result-parsing).
 

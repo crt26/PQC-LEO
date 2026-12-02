@@ -31,7 +31,7 @@ function output_help() {
     echo "Usage: tls_operations_energy_test.sh [options]"
     echo "Options:"
     echo "--use-custom-sys-state                        Used to indicate that custom system state values should be set for the test instead of the default values"
-    echo "--use-custom-net-control-ports                Use custom network control ports for energy collector communication"
+    echo "--use-custom-eng-control-ports                Use custom network control ports for energy collector communication"
     echo "--energy-baseline-duration=<TIME>             Baseline measurement duration in positive whole seconds (default: 60)"
     echo "--set-signing-message-length=<BYTES>          Set the length of the signing message in bytes (default: 50)"
     echo "--custom-energy-control-reply-timeout=<MS>    Set how long the tester waits for control replies from the collector (default: 30000 ms, 0 waits indefinitely)"
@@ -79,7 +79,7 @@ function parse_args() {
                 shift
                 ;;
 
-            --use-custom-net-control-ports)
+            --use-custom-eng-control-ports)
 
                 # Set the flag to indicate that custom network control ports should be used for energy testing control signalling
                 use_custom_control_ports=1

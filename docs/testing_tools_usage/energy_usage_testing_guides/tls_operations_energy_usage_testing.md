@@ -53,7 +53,7 @@ Additional command line arguments can be passed to the testing script which enab
 - `--custom-energy-control-reply-timeout=<MS>`
 - `--set-signing-message-length=<BYTES>`
 - `--use-custom-sys-state`
-- `--use-custom-net-control-ports`
+- `--use-custom-eng-control-ports`
 
 ## Configuring the Testing Parameters
 Before testing begins, the script will prompt the user to configure two categories of parameters, which include:

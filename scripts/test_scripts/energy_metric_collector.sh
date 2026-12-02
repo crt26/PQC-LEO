@@ -18,7 +18,7 @@ function output_help() {
     echo "Usage: energy_metric_collector.sh [options]"
     echo "Options:"
     echo "--disable-result-parsing         Disable the automatic result parsing for the test suite."
-    echo "--use-custom-net-control-ports   Use custom network control ports for energy collector communication."
+    echo "--use-custom-eng-control-ports   Use custom network control ports for energy collector communication."
     echo "--help                           Display this help message."
 
 }
@@ -97,7 +97,7 @@ function parse_args() {
                 shift
                 ;;
 
-            --use-custom-net-control-ports)
+            --use-custom-eng-control-ports)
 
                 # Pass the custom control ports flag to the collector
                 collector_config_flags+=("$1")

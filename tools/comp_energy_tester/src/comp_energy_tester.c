@@ -35,7 +35,7 @@ void output_help() {
     // Print the help message
     printf("Usage: comp_energy_tester [OPTIONS]\n\n");
     printf("Options:\n");
-    printf("-c, --use-custom-net-control-ports          Use custom network control ports for energy testing control signalling\n");
+    printf("-c, --use-custom-eng-control-ports          Use custom network control ports for energy testing control signalling\n");
     printf("-s, --skip-welcome-message                  Skip the welcome message on startup (useful for automated calling of the script)\n");
     printf("-b, --energy-baseline-duration=SECONDS      Baseline measurement duration in positive whole seconds (default: 60)\n");
     printf("-m, --set-signing-message-length=BYTES      Set the length of the signing message in bytes (default: 50)\n");
@@ -52,7 +52,7 @@ void parse_args(int argc, char *argv[], int *display_welcome) {
 
     // Define the getopt_long struct and options
     struct option long_options[] = {
-        {"use-custom-net-control-ports", no_argument, 0, 'c'},
+        {"use-custom-eng-control-ports", no_argument, 0, 'c'},
         {"skip-welcome-message", no_argument, 0, 's'},
         {"set-signing-message-length", required_argument, 0, 'm'},
         {"energy-baseline-duration", required_argument, 0, 'b'},

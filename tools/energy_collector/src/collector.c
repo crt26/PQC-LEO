@@ -44,7 +44,7 @@ void output_help() {
     printf("Options:\n");
     printf("-d, --results-dir=<dir>                 Specify the directory to store results in (if not provided, will prompt for it during setup)\n");
     printf("-s, --skip-welcome-message              Skip the welcome message on startup (useful for automated calling of the script)\n");
-    printf("-c, --use-custom-net-control-ports      Use custom network control ports for energy testing control signalling\n");
+    printf("-c, --use-custom-eng-control-ports      Use custom network control ports for energy testing control signalling\n");
     printf("-h, --help                              Display this help message and exit\n");
 
 }
@@ -59,7 +59,7 @@ void parse_args(int argc, char *argv[], int *display_welcome, int *prompt_for_re
     struct option long_options[] = {
         {"results-dir", required_argument, 0, 'd'},
         {"skip-welcome-message", no_argument, 0, 's'},
-        {"use-custom-net-control-ports", no_argument, 0, 'c'},
+        {"use-custom-eng-control-ports", no_argument, 0, 'c'},
         {"help", no_argument, 0, 'h'},
         {0, 0, 0, 0}
     };
