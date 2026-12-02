@@ -532,7 +532,7 @@ int get_ready_parser(char *message, ControlCommand *get_ready_command) {
 
 //------------------------------------------------------------------------------------------------------------------------------
 static int submit_control_command(const ControlCommand *control_command) {
-    /*  Function for passing a control command to the collection thread and waiting for the result before the listener
+    /*  Helper function for passing a control command to the collection thread and waiting for the result before the listener
         receives another command. */
 
     // Store the command and signal the collection thread

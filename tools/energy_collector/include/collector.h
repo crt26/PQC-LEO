@@ -12,21 +12,21 @@ SPDX-License-Identifier: MIT
 
 #define METRICS_FILEPATH_SIZE 1024
 
-// Define the control commands passed from the control listener to the collection thread
+// Struct for defining the control commands passed from the control listener to the collection thread
 typedef enum {
     CONTROL_GETREADY,
     CONTROL_STOP,
     CONTROL_END
 } ControlAction;
 
-// Store the command and the file and polling settings supplied by GETREADY
+// Struct for storing the command and the file and polling settings supplied by GETREADY
 typedef struct {
     ControlAction action;
     char output_filepath[METRICS_FILEPATH_SIZE];
     useconds_t polling_rate;
 } ControlCommand;
 
-// Store the metrics file and the starting values for the current operation on the collection thread
+// Struct for storing the metrics file and the starting values for the current operation on the collection thread
 typedef struct {
     FILE *metrics_file;
     char output_filepath[METRICS_FILEPATH_SIZE];
