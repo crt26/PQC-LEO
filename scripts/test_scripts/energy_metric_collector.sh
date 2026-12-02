@@ -17,8 +17,9 @@ function output_help() {
     # Output the supported options and their usage to the user
     echo "Usage: energy_metric_collector.sh [options]"
     echo "Options:"
-    echo "--disable-result-parsing       Disable the automatic result parsing for the test suite."
-    echo "--help                         Display this help message."
+    echo "--disable-result-parsing         Disable the automatic result parsing for the test suite."
+    echo "--use-custom-net-control-ports   Use custom network control ports for energy collector communication."
+    echo "--help                           Display this help message."
 
 }
 
@@ -93,6 +94,13 @@ function parse_args() {
                     parse_results=1
                 fi
 
+                shift
+                ;;
+
+            --use-custom-net-control-ports)
+
+                # Pass the custom control ports flag to the collector
+                collector_config_flags+=("$1")
                 shift
                 ;;
 
@@ -536,6 +544,9 @@ function main() {
     parse_results=1
     replace_old_results=0
 
+    # Initialise the optional flags to pass to the collector program
+    collector_config_flags=()
+
     # Parse the command line arguments passed to the script, if any
     if [[ $# -gt 0 ]]; then
         parse_args "$@"
@@ -547,7 +558,7 @@ function main() {
     setup_collection_suite
 
     # Call the collector binary with the relevant flags based on the user selections on collection environment
-    "$collector_bin" -s -d "$unparsed_results_path"
+    "$collector_bin" -s -d "$unparsed_results_path" "${collector_config_flags[@]}"
     exit_status=$?
 
     # Ensure that the collector script executed successfully, if not output an error message to the user
