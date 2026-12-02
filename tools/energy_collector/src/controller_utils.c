@@ -206,26 +206,37 @@ int check_port_availability(int port_number, const char *protocol_name) {
 void get_port_number(int *port_number) {
     /*  Helper function for prompting the user to enter a network port number and validating it. */
 
-    // Loop to prompt the user for a port number until a valid value is provided and the port is available
-    int captured_port_num;
-
     // Prompt the user until a valid port number is provided
     while(1) {
 
-        // Output the prompt, grab the input, and sanitise it
+        // Output the prompt and read the port number
         printf("Enter the desired control port number to use: ");
         char input[16];
-        fgets(input, sizeof(input), stdin);
-        input[strcspn(input, "\n")] = '\0';
+        if (fgets(input, sizeof(input), stdin) == NULL) {
+            fprintf(stderr, "[ERROR] - Failed to read the control port number.\n");
+            exit(EXIT_FAILURE);
+        }
 
-        // Convert the input to an integer and ensure it is in a valid range
-        captured_port_num = atoi(input);
-        if (captured_port_num < 1 || captured_port_num > 65535) {
+        // Discard any input that did not fit in the buffer before prompting again
+        int port_input_complete = strchr(input, '\n') != NULL || feof(stdin);
+        if (!port_input_complete) {
+            int current_char;
+            while ((current_char = getchar()) != '\n' && current_char != EOF) {
+            }
+        }
+
+        // Parse the port number and skip any trailing whitespace
+        char *port_number_end_ptr;
+        long captured_port_num = strtol(input, &port_number_end_ptr, 10);
+        port_number_end_ptr += strspn(port_number_end_ptr, " \t\r\n\v\f");
+
+        // Ensure the entire input contains a port number in the valid range
+        if (!port_input_complete || *port_number_end_ptr != '\0' || captured_port_num < 1 || captured_port_num > 65535) {
             printf("[WARNING] - Invalid port number. Please enter a valid port number between 1 and 65535.\n");
             continue;
         }
         else {
-            *port_number = captured_port_num;
+            *port_number = (int)captured_port_num;
             break;
         }
 
