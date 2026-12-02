@@ -236,6 +236,8 @@ This data provides insight into the idle energy consumption of the device, allow
 ### Collected Energy Usage Metrics
 The energy usage metrics that can be gathered by the current version of the `Energy Meter API` can be seen detailed in the table below. As support for additional energy meters is added, the range of available metrics that the API can gather may expand further. The `Joules` value is derived by the collector from `mWh` using the conversion $J = mWh \times 3.6$.
 
+Before each test begins, the collector will record an initial meter reading to establish the elapsed time, mWh, and mAh baselines for the result file. The first sample records zero for these values, with subsequent samples reporting the change from the initial reading. Once the test has completed, the collector will take a final reading before saving the measurement. The collector uses a monotonic clock to calculate elapsed time and schedule periodic polls.
+
 | **Metric**        | **Description**                                                                      |
 |-------------------|--------------------------------------------------------------------------------------|
 | Voltage (V)       | Voltage reading sampled from the energy meter.                                       |

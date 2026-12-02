@@ -109,6 +109,58 @@ function setup_base_env() {
 }
 
 #-------------------------------------------------------------------------------------------------------------------------------
+function abort_energy_testing() {
+    # Function for ending the collector session and notifying the TLS server when energy testing is aborted.
+
+    # Disable signal traps during cleanup
+    trap - INT TERM
+
+    # Abort the collector session and notify the TLS server
+    "$control_sender" --abort-testing "${communication_flags[@]}"
+    control_signal "abort"
+    exit "$1"
+
+}
+
+#-------------------------------------------------------------------------------------------------------------------------------
+function check_energy_controller_exit_code() {
+    # Helper function for checking the result of an energy control command. If the command fails, it aborts testing and
+    # removes the temporary OpenSSL error file if one was supplied.
+
+    # Store the passed argument variables locally
+    local passed_exit_code=$1
+    local handshake_type=$2
+    local passed_s_time_error_file=$3
+
+    # Report an invalid handshake type or a failed command
+    if [[ "$handshake_type" != "START" && "$handshake_type" != "STOP" && "$handshake_type" != "END" ]]; then
+        echo "[ERROR] - Invalid handshake type has been passed to the check_controller_exit_code helper function"
+
+    elif [ "$passed_exit_code" -ne 0 ]; then
+        echo "[ERROR] - The $handshake_type command to the energy collector failed, exiting testing."
+
+    else
+        return 0
+        
+    fi
+
+    # Remove the temporary OpenSSL error file if it exists
+    if [[ -n "$passed_s_time_error_file" && -f "$passed_s_time_error_file" ]]; then
+        rm -f "$passed_s_time_error_file"
+    fi
+
+    # If END failed, try to abort the collector session after the TLS tests have finished
+    if [ "$handshake_type" == "END" ]; then
+        "$control_sender" --abort-testing "${communication_flags[@]}"
+        exit 1
+    fi
+
+    # Abort the energy collection and notify the TLS server
+    abort_energy_testing 1
+
+}
+
+#-------------------------------------------------------------------------------------------------------------------------------
 function get_baseline() {
     # Function for performing the baseline measurement for energy testing. It sends a control signal to the energy collector 
     # machine to indicate the start of the baseline measurement, then sleeps for a specified amount of time to allow the 
@@ -121,12 +173,16 @@ function get_baseline() {
         -R "1" \
         -P "$ENERGY_POLL_RATE" \
         "${communication_flags[@]}"
+    exit_code=$?
+    check_energy_controller_exit_code $exit_code "START"
 
     # Sleep for the specified baseline duration to measure the system's idle power consumption (default - 60 secs)
     sleep "${ENERGY_BASELINE_DURATION:-60}"
 
     # Send test stop message to the collector machine
     "$control_sender" -t "${communication_flags[@]}"
+    exit_code=$?
+    check_energy_controller_exit_code $exit_code "STOP"
     
 }
 
@@ -170,6 +226,9 @@ function set_test_env() {
         # Set the configurations in openssl.cnf file for PQC testing
         if ! "$util_scripts/configure_openssl_cnf.sh" $configure_mode; then
             echo "[ERROR] - Failed to modify OpenSSL configuration."
+            if [ "$ENABLE_ENERGY_TESTING" -eq 1 ]; then
+                abort_energy_testing 1
+            fi
             exit 1
         fi
 
@@ -197,8 +256,16 @@ function set_test_env() {
 
         # Set the configurations in openssl.cnf file for Hybrid-PQC testing
         if ! "$util_scripts/configure_openssl_cnf.sh" $configure_mode; then
+
+            # Output an error message to the terminal
             echo "[ERROR] - Failed to modify OpenSSL configuration."
+
+            # If energy testing is enabled, abort the testing and exit with a non-zero status
+            if [ "$ENABLE_ENERGY_TESTING" -eq 1 ]; then
+                abort_energy_testing 1
+            fi
             exit 1
+
         fi
 
     elif [ "$test_type" -eq 2 ]; then
@@ -237,8 +304,16 @@ function set_test_env() {
 
         # Set the configurations in openssl.cnf file for classic algorithm testing
         if ! "$util_scripts/configure_openssl_cnf.sh" $configure_mode; then
+
+            # Output an error message to the terminal
             echo "[ERROR] - Failed to modify OpenSSL configuration."
+
+            # If energy testing is enabled, abort the testing and exit with a non-zero status
+            if [ "$ENABLE_ENERGY_TESTING" -eq 1 ]; then
+                abort_energy_testing 1
+            fi
             exit 1
+
         fi
 
     fi
@@ -269,11 +344,14 @@ function check_control_port() {
 #-------------------------------------------------------------------------------------------------------------------------------
 function control_signal() {
     # Function for handling client-to-server control signalling during TLS handshake testing.
-    # Supports: control_send, control_wait, and iteration_handshake modes for coordination.
+    # Supports control_send, control_wait, iteration_handshake, and abort modes for coordination.
 
     # Declare the local variables for arguments passed to the function
     local type="$1"
     local message="$2"
+
+    # Define a local variable to track the number of control signal attempts
+    local control_attempt
 
     # Kill any lingering netcat processes
     pkill -f "nc -l -p $CLIENT_CONTROL_PORT"
@@ -335,6 +413,29 @@ function control_signal() {
                     break
                 fi
             done
+            ;;
+            
+        "abort")
+
+            # Define a local variable to track the number of abort attempts
+            local abort_attempt
+
+            # Try up to five times to give the server a chance to start listening
+            for abort_attempt in 1 2 3 4 5; do
+
+                # Limit each send to two seconds and return if it succeeds
+                if printf '%s\n' "abort" | timeout 2s nc -n -w 1 "$SERVER_IP" "$SERVER_CONTROL_PORT" > /dev/null 2>&1; then
+                    return 0
+                fi
+
+                # Pause briefly after a failed attempt
+                sleep 0.2
+
+            done
+
+            # Report the failure once all attempts have been used
+            echo "[ERROR] - Failed to send the abort signal to the TLS server."
+            return 1
             ;;
 
         *)
@@ -505,7 +606,7 @@ function pqc_tests() {
                                 # Create a temporary file for the s_time error output
                                 s_time_error_file=$(mktemp) || {
                                     echo "[ERROR] - Failed to create a temporary file for the s_time error output."
-                                    exit 1
+                                    abort_energy_testing 1
                                 }
 
                                 # Send control signal to energy collector to get ready for a new test
@@ -515,6 +616,8 @@ function pqc_tests() {
                                     -R "$run_num" \
                                     -P "$ENERGY_POLL_RATE" \
                                     "${communication_flags[@]}"
+                                exit_code=$?
+                                check_energy_controller_exit_code "$exit_code" "START" "$s_time_error_file"
 
                                 # Run the OpenSSL s_time process with the current test parameters and grab the exit code
                                 $openssl_cmd s_time \
@@ -529,18 +632,14 @@ function pqc_tests() {
                                     >> "$output_path" 2>"$s_time_error_file"
                                 session_exit_code=$?
 
-                                # Check the process result and stderr output, then remove the temporary file
-                                if ! check_s_time_errors "$session_exit_code" "$s_time_error_file"; then
-                                    session_exit_code=1
-                                fi
-
-                                # Send energy test complete signal for the current session-ID test
+                                # Stop energy collection before checking the s_time result
                                 "$control_sender" -t "${communication_flags[@]}"
+                                exit_code=$?
+                                check_energy_controller_exit_code "$exit_code" "STOP" "$s_time_error_file"
 
-                                # If any session-ID test fails, mark attempt failed and retry entire combination
-                                if [ "$session_exit_code" -ne 0 ]; then
-                                    attempt_exit_code=1
-                                    break
+                                # Abort the session if the workload failed
+                                if ! check_s_time_errors "$session_exit_code" "$s_time_error_file"; then
+                                    abort_energy_testing 1
                                 fi
 
                             done
@@ -636,8 +735,16 @@ function classic_tests() {
 
                     # Ensure that the CA certificate for the current signature algorithm is present
                     if [[ ! -f "$classic_cert_file" ]]; then
+
+                        # Output an error message to the terminal
                         echo "[ERROR] - Missing classic CA certificate for signature algorithm: $classic_sig"
+
+                        # If energy testing is enabled, abort the testing and exit with a non-zero status
+                        if [ "$ENABLE_ENERGY_TESTING" -eq 1 ]; then
+                            abort_energy_testing 1
+                        fi
                         exit 1
+                        
                     fi
 
                     # Define the output file path based on various env flags and test type
@@ -696,16 +803,18 @@ function classic_tests() {
                                 # Create a temporary file for the s_time error output
                                 s_time_error_file=$(mktemp) || {
                                     echo "[ERROR] - Failed to create a temporary file for the s_time error output."
-                                    exit 1
+                                    abort_energy_testing 1
                                 }
 
-                                # Send control signal to energy collector to get ready for a new test
+                                # Wait for READY before running OpenSSL s_time
                                 "$control_sender" -s \
                                     -T "tls_handshake_${session_id}" \
                                     -A "$classic_sig@$key_exchange_group@$ciphersuite" \
                                     -R "$run_num" \
                                     -P "$ENERGY_POLL_RATE" \
                                     "${communication_flags[@]}"
+                                exit_code=$?
+                                check_energy_controller_exit_code $exit_code "START" $s_time_error_file
 
                                 # Run the OpenSSL s_time process with the current test parameters and grab the exit code
                                 $openssl_cmd s_time \
@@ -718,18 +827,15 @@ function classic_tests() {
                                     >> "$output_path" 2>"$s_time_error_file"
                                 session_exit_code=$?
 
-                                # Check the process result and stderr output, then remove the temporary file
-                                if ! check_s_time_errors "$session_exit_code" "$s_time_error_file"; then
-                                    session_exit_code=1
-                                fi
-
-                                # Send energy test complete signal for the current session-ID test
+                                # Stop energy collection before checking the s_time result
                                 "$control_sender" -t "${communication_flags[@]}"
+                                exit_code=$?
+                                check_energy_controller_exit_code "$exit_code" "STOP" "$s_time_error_file"
 
-                                # If any session-ID test fails, mark attempt failed and retry entire combination
-                                if [ "$session_exit_code" -ne 0 ]; then
-                                    attempt_exit_code=1
-                                    break
+                                # Abort the session if the workload failed
+                                if ! check_s_time_errors "$session_exit_code" "$s_time_error_file"; then
+                                    echo "[ERROR] - s_time process failed for session type: $session_id, aborting testing"
+                                    abort_energy_testing 1
                                 fi
 
                             done
@@ -801,9 +907,15 @@ function tls_client_test_entrypoint() {
 
     # Perform the baseline measurement if energy testing is enabled
     if [ "$ENABLE_ENERGY_TESTING" -eq 1 ]; then
+
+        # Abort the energy test if the client is interrupted
+        trap 'abort_energy_testing 130' INT
+        trap 'abort_energy_testing 143' TERM
+
         echo -e "Gathering baseline energy measurement (${ENERGY_BASELINE_DURATION:-60} seconds)...\n"
         get_baseline
         echo -e "Baseline energy measurement complete\n"
+
     fi
 
     # Output the waiting message and begin the initial handshake
@@ -868,6 +980,9 @@ function tls_client_test_entrypoint() {
     # Send test complete control signal if energy testing is enabled
     if [ "$ENABLE_ENERGY_TESTING" -eq 1 ]; then
         "$control_sender" --end-testing "${communication_flags[@]}"
+        exit_code=$?
+        check_energy_controller_exit_code $exit_code "END"
+        trap - INT TERM
     fi
 
 }

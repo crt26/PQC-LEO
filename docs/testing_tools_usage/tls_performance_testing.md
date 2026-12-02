@@ -243,6 +243,8 @@ An example of using this flag to gather a baseline measurement for 120 seconds i
 ./pqc_tls_performance_test.sh --enable-energy-testing --energy-baseline-duration=120
 ```
 
+The time the client machine waits for control replies from the energy collector can be configured by passing `--custom-energy-control-reply-timeout=<MS>` alongside `--enable-energy-testing`. For the default value and examples of using this flag, please refer to [Collector Reply Timeout](./pqc_energy_usage_testing.md#collector-reply-timeout).
+
 During client configuration, the script asks whether the TLS handshake performance results should also be written to the client machine. Selecting no collects only the energy usage results on the collection machine. Selecting yes additionally stores and parses the handshake performance results on the client; TLS speed testing and parsing remain disabled. Writing the performance results to disk occurs inside the measured test windows and will therefore be reflected in the collected energy usage metrics.
 
 ## Inf Result Value Occurrence Details

@@ -27,6 +27,8 @@ The following sections describe how to use the available parsing methods and wha
 ## Automatic Parsing
 By default, parsing starts after a supported test suite completes. Computational performance results are parsed on the testing machine, TLS performance results on the client machine, and energy usage results on the collection machine after the collector exits successfully. The automation script passes the Machine-ID, run count, and result type to the parser. Automatic parsing is skipped if disabled or if the user chooses to keep existing parsed results.
 
+If an energy usage collection session fails or is aborted, the collection machine script will skip automatic parsing. Any raw result files that were already saved will remain in the collection directory.
+
 To disable automatic parsing, pass the `--disable-result-parsing` flag to the test script. For example:
 
 ```

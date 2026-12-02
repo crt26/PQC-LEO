@@ -48,6 +48,7 @@ Once the environment is ready and the collection machine has been activated, the
 Additional command line arguments can be passed to the testing script which enable advanced customisation of the automated testing process. For details of all advanced testing options, please refer to the [Energy Usage Testing Guide](../pqc_energy_usage_testing.md#advanced-testing-options). Of these advanced options, the ones supported by the PQC computational energy usage script are:
 
 - `--energy-baseline-duration=<TIME>`
+- `--custom-energy-control-reply-timeout=<MS>`
 - `--set-signing-message-length=<BYTES>`
 - `--use-custom-sys-state`
 - `--use-custom-eng-control-ports`
@@ -82,9 +83,11 @@ After testing completes, the raw output from the computational energy usage test
 
 Where `machine_x` refers to the assigned Machine-ID. If no ID was specified, the default ID of 1 is used.
 
-By default, the automated collection script will trigger the parsing system upon completion of testing, which processes the raw output into structured CSV files. These parsed results are saved in:
+By default, the automated collection script will trigger the parsing system after the collection session has completed successfully. The parser processes the raw output into structured CSV files and saves them to the following directory.
 
 `test_data/results/energy_test_results/pqc_performance_energy_results/machine_x`
+
+If the computational tester is stopped manually and the collector is still running, stop the collector on the collection machine. This may leave an incomplete raw result file. If the collector cannot be stopped directly, the collection session can be cancelled from the testing machine. For details on both methods, please refer to [Running the Energy Usage Testing](../../project_tools_guides/comp_energy_tester_usage_guide.md#running-the-energy-usage-testing).
 
 To skip automatic parsing and only output the raw test results, pass the `--disable-result-parsing` flag when launching the collection machine script:
 

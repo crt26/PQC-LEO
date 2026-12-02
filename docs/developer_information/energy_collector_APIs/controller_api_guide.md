@@ -32,6 +32,7 @@ The guide details the controller API data structures and functions, the serial a
   - [get\_ip\_address() Function](#get_ip_address-function)
   - [check\_port\_availability() Function](#check_port_availability-function)
   - [get\_port\_number() Function](#get_port_number-function)
+  - [parse\_control\_reply\_timeout() Function](#parse_control_reply_timeout-function)
   - [message\_parser() Function](#message_parser-function)
   - [get\_ready\_formatter() Function](#get_ready_formatter-function)
   - [control\_handler() Function](#control_handler-function)
@@ -71,12 +72,14 @@ typedef struct {
     char *control_type;
     SerialController serial_controller;
     NetworkController network_controller;
+    int control_reply_timeout_ms;
 } TestController;
 ```
 
 - `char *control_type`: Selected communication method (`"serial"` or `"network"`).
 - `SerialController serial_controller`: Serial controller instance and configuration.
 - `NetworkController network_controller`: Network controller instance and configuration.
+- `int control_reply_timeout_ms`: Time to wait for a collector control reply when using `control_handler()`. A value of `0` selects *DEFAULT_CONTROL_REPLY_TIMEOUT_MS* (30000 milliseconds). A positive value sets a custom timeout in milliseconds and *CONTROL_REPLY_TIMEOUT_DISABLED* (`-1`) allows the call to wait indefinitely.
 
 The SerialController and NetworkController data structures are defined in the `serial_controller.h` and `network_controller.h` header files respectively, and are used to store the configuration and state of the serial and network control signalling method backends.
 
@@ -102,7 +105,7 @@ Returns:
 - `0` on success
 - `-1` on failure
 
-When calling this function, the `TestController` data structure must be provided with the appropriate configuration for the selected control signalling method. The function will then initialise the appropriate backend and return a status code indicating success or failure.
+When calling this function, the `TestController` data structure must be provided with the appropriate configuration for the selected control signalling method. The function initialises the selected backend and sets `control_reply_timeout_ms` to `0`, which selects the default timeout. A custom timeout can be set once `controller_init()` has completed successfully.
 
 ### controller_send() Function
 Function for sending control signal messages using the controller instance based on the specified control type. It will call the relevant sending function for the specified control type and return any errors.
@@ -123,7 +126,7 @@ Returns:
 Function for receiving control signal messages using the controller instance based on the specified control type. It will call the relevant receiving function for the specified control type and return any errors.
 
 ```c
-int controller_receive(TestController *controller, char *message, size_t message_size);
+int controller_receive(TestController *controller, char *message, size_t message_size, int timeout_ms);
 ```
 
 Parameters:
@@ -133,9 +136,11 @@ Parameters:
 
 - `size_t message_size`: Size of the message buffer.
 
+- `int timeout_ms`: Maximum time to wait for the response message in milliseconds. Use `0` to wait indefinitely.
+
 Returns:
 - `0` on success
-- `-1` on failure
+- `-1` on timeout or receive failure
 
 ### controller_close() Function
 Function for closing the controller instance based on the specified control type. It will call the relevant closing function for the specified control type and return any errors.
@@ -214,11 +219,11 @@ int ret = controller_send(&controller, message);
 ```
 
 ### Receiving Control Signal Messages
-Control signal messages can be received using the `controller_receive()` function. The following is an example of how to receive a control signal message using the controller instance:
+Control signal messages can be received using the `controller_receive()` function by passing the controller instance and the required timeout. In the example below, a timeout of `0` allows the caller to wait indefinitely for an incoming control message.
 
 ```c
 char msg_buffer[512];
-int ret = controller_receive(&controller, msg_buffer, sizeof(msg_buffer));
+int ret = controller_receive(&controller, msg_buffer, sizeof(msg_buffer), 0);
 ```
 
 ### Closing the Controller Instance
@@ -271,7 +276,7 @@ typedef struct {
 The following are the main network controller functions that can be used to send and receive control signal messages over a network connection. The following information is provided for reference purposes only, and is not intended to be used directly by the user.
 
 #### network_controller_init() Function
-Initialises the network controller with the configured socket settings.
+Initialises the network controller with the configured UDP socket settings. If binding the local socket fails, the function closes the socket and returns an error.
 
 ```c
 int network_controller_init(NetworkController *network_controller);
@@ -288,17 +293,18 @@ Returns:
 Receives a control message from the configured network socket.
 
 ```c
-int network_controller_receiver(NetworkController *network_controller, char *message, size_t message_size);
+int network_controller_receiver(NetworkController *network_controller, char *message, size_t message_size, int timeout_ms);
 ```
 
 Parameters:
 - `NetworkController *network_controller`: Pointer to a NetworkController data structure containing the configuration for the network control signalling method.
 - `char *message`: Output buffer for the received message.
 - `size_t message_size`: Size of `message` in bytes.
+- `int timeout_ms`: Maximum wait for a UDP datagram in milliseconds. Use `0` for a blocking receive without a deadline.
 
 Returns:
 - `0` on success
-- `-1` if receive fails
+- `-1` on timeout or receive failure
 
 #### network_controller_send() Function
 Sends a control message to the configured remote device
@@ -383,20 +389,21 @@ Returns:
 Receives a control message from the configured serial port. Reads bytes until a newline or carriage return is received. The delimiter is not included in the copied output string.
 
 ```c
-int serial_controller_receiver(SerialController *serial_controller, char *message, size_t message_size);
+int serial_controller_receiver(SerialController *serial_controller, char *message, size_t message_size, int timeout_ms);
 ```
 
 Parameters:
 - `SerialController *serial_controller`: Pointer to a SerialController data structure containing the configuration for the serial control signalling method.
 - `char *message`: Output buffer for the received message.
 - `size_t message_size`: Size of `message` in bytes.
+- `int timeout_ms`: Maximum wait for the entire message in milliseconds, including its delimiter. Use `0` to wait indefinitely.
 
 Returns:
 - `0` on success
-- `-1` if receive fails
+- `-1` on timeout or receive failure
 
 #### serial_controller_send() Function
-Sends a control message through the configured serial port. The payload is transmitted exactly as provided; no newline or carriage return terminator is appended by this function.
+Sends a control message through the configured serial port. The caller must include the terminating newline or carriage return in the message. Before sending a `GETREADY:` message, the function will clear queued serial input to discard any previous replies. If the input cannot be cleared, the function will return a send error.
 
 ```c
 int serial_controller_send(SerialController *serial_controller, char *message);
@@ -446,7 +453,7 @@ typedef struct {
 ```
 
 - `char *control_method`: Control communication method ("serial" or "network").
-- `int control_type`: Numeric control message type identifier used by internal logic.
+- `int control_type`: Numeric control action passed to `control_handler()`.
 - `char *test_type`: Test category/name.
 - `const char *test_algs`: Tested algorithm metadata. TLS handshakes use `signing-alg@kem-alg` for PQC/Hybrid-PQC or `signing-alg@key-exchange-group@ciphersuite` for classical configurations.
 - `int total_runs`: Total number of runs configured for the test.
@@ -461,6 +468,7 @@ The following are various utility functions that are included within the `libcon
 - get_ip_address()
 - check_port_availability()
 - get_port_number()
+- parse_control_reply_timeout()
 - message_parser()
 - get_ready_formatter()
 - control_handler()
@@ -511,6 +519,21 @@ void get_port_number(int *port_number);
 Parameters:
 - `int *port_number`: Pointer to an integer where the validated port number will be stored
 
+### parse_control_reply_timeout() Function
+Helper function for parsing a reply timeout value supplied as a decimal integer in milliseconds. The function checks that the value is within the range `0` to `INT_MAX` and converts `0` to `CONTROL_REPLY_TIMEOUT_DISABLED` for use with `control_handler()`.
+
+```c
+int parse_control_reply_timeout(const char *argument, int *timeout_ms);
+```
+
+Parameters:
+- `const char *argument`: String containing the timeout value.
+- `int *timeout_ms`: Output pointer for the controller timeout setting. After initialising the controller, callers can pass `&controller.control_reply_timeout_ms`.
+
+Returns:
+- `0` on success
+- `-1` if the value is invalid
+
 ### message_parser() Function
 Function for parsing a provided message from the control port. It will extract any parameters from the message and store them in the provided message_elements array. Primarily used for extracting the testing parameters from the GETREADY message, it may be used for other message types given it follows the correct formatting.
 
@@ -521,7 +544,7 @@ int message_parser(char *message, char *command, char **message_elements, size_t
 Parameters:
 - `char *message`: Input message buffer to parse.
 - `char *command`: String value for the expected command to be contained in the message.
-- `char **message_elements`: Output array for parsed message tokens.
+- `char **message_elements`: Output array for parsed message tokens. Initialise the array to `NULL` entries before parsing and free any allocated tokens after a successful call.
 - `size_t message_elements_size`: Size of the `message_elements` array in bytes.
 
 Returns:
@@ -541,9 +564,18 @@ Parameters:
 - `size_t message_size`: Size of the `get_ready_message` buffer in bytes.
 
 ### control_handler() Function
-Function for handling the control actions based on the control type specified in the TestParams struct. It will send the appropriate command to the collector machine based on the control type and parameters. This function will call the relevant controller API functions to send and receive control signal messages based on the selected control type in the TestParams struct. It will also handle any errors that may occur during the control signal message handling process.
+Function for handling the control actions based on the control type specified in the `TestParams` structure. The function sends the appropriate command from the testing machine to the collector. For `GETREADY` and `STOP`, it waits for the expected reply using the `control_reply_timeout_ms` field of `TestController`. If the wait expires or the collector sends `ERROR` or an unexpected reply, the function returns an error.
 
-It is intended to be run primarily on the testing device, as the function flow is designed to send, wait, and receive control signal message as if it is a client device.
+| **Control Type** | **Command** | **Expected Reply** | **When to Use**                                                                                     |
+|------------------|-------------|--------------------|-----------------------------------------------------------------------------------------------------|
+| `1`              | `GETREADY`  | `READY`            | Before running a workload. The collector opens the result file and records its baseline.            |
+| `2`              | `STOP`      | `SAVED`            | After the workload. The collector records a final reading and closes the file.                      |
+| `3`              | `END`       | None               | After the last measurement has been saved.                                                          |
+| `4`              | `ABORT`     | None               | When abandoning the session. The collector discards any active measurement and exits with an error. |
+
+For `END` and `ABORT`, a successful return means that the send completed on the testing device.
+
+When sending commands directly, terminate each message with a newline. The `GETREADY` command includes the testing parameters using the format `GETREADY:<test_type>:<test_algs>:<run_num>:<polling_rate>`, with the polling interval specified in milliseconds. Each field must contain a value. Colons separate the fields, and the filename metadata must also be free of forward slashes. Begin the test after receiving `READY` and wait for `SAVED` before sending the next `GETREADY` or `END`.
 
 ```c
 int control_handler(TestController *test_controller, TestParams *test_params);
@@ -655,14 +687,23 @@ Example usage of the `message_parser()` function is shown below:
 char received_message[512];
 
 // Wait for a GETREADY message to be received from the control port
-int ret = controller_receive(&controller, received_message, sizeof(received_message));
+int ret = controller_receive(&controller, received_message, sizeof(received_message), 0);
 
 // Define an array to hold the parsed message elements
-char *message_elements[10];
+char *message_elements[4] = {NULL};
 size_t array_size = sizeof(message_elements);
 
 // Parse the received message and extract the parameters
-ret = message_parser(received_message, "GETREADY", message_elements, array_size);
+if (ret == 0) {
+    ret = message_parser(received_message, "GETREADY", message_elements, array_size);
+}
+
+// Use the parsed fields, then free their allocated storage
+if (ret == 0) {
+    for (size_t i = 0; i < sizeof(message_elements) / sizeof(message_elements[0]); i++) {
+        free(message_elements[i]);
+    }
+}
 ```
 
 ### get_ready_formatter() Function Usage
@@ -692,18 +733,25 @@ size_t message_size = sizeof(get_ready_message);
 int ret = get_ready_formatter(&test_params, get_ready_message, message_size);
 
 // Send the formatted GETREADY message to the collector machine
-ret = controller_send(&controller, get_ready_message);
+if (ret == 0) {
+    ret = controller_send(&controller, get_ready_message);
+}
 ```
+
+When sending this message directly, the testing machine must wait for `READY` before starting the test. To handle the exchange through the controller utilities, use `control_handler()`.
 
 ### control_handler() Function Usage
 The `control_handler()` function can be used to handle the control actions based on the control type specified in the TestParams struct. It will send the appropriate command to the collector machine based on the control type and parameters. This function will call the relevant controller API functions to send and receive control signal messages based on the selected control type in the TestParams struct. It will also handle any errors that may occur during the control signal message handling process.
 
 This function is intended to be run primarily on the testing device, as the function flow is designed to send, wait, and receive control signal message as if it is a client device.
 
-Example usage of the `control_handler()` function is shown below:
+The example below shows how to set a custom reply timeout and request the start of a measurement after the controller instance has been initialised.
 ```c
 #include "controller_api.h"
 #include "controller_utils.h"
+
+// Wait up to 45 seconds for each reply from the collector
+controller.control_reply_timeout_ms = 45000;
 
 // Define a TestParams data structure with the test parameters
 TestParams test_params;
@@ -716,6 +764,6 @@ test_params.run_num = 1;
 test_params.iterations = 100;
 test_params.polling_rate = 100.0;
 
-// Call the control_handler() function to handle the control actions
+// Request a new measurement and wait for READY before starting the workload
 int ret = control_handler(&controller, &test_params);
 ```

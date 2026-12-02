@@ -8,6 +8,7 @@ control message tokenisation, GETREADY payload extraction/validation, and a cont
 handler that sends and receives messages using the configured controller backend.
 */
 
+#include <limits.h>
 #include "controller_utils.h"
 
 //-------------------------------------------------------------------------------------------------------------------------------
@@ -233,6 +234,46 @@ void get_port_number(int *port_number) {
 }
 
 //-------------------------------------------------------------------------------------------------------------------------------
+int parse_control_reply_timeout(const char *argument, int *timeout_ms) {
+    /*  Helper function for validating a reply timeout value supplied on the command line and storing it in milliseconds. */
+
+    // Convert the supplied value to an integer and record where conversion stops
+    char *timeout_end_ptr;
+    errno = 0;
+    long captured_timeout = strtol(argument, &timeout_end_ptr, 10);
+
+    // Ensure that the entire value was parsed and fits the controller receive argument
+    if (timeout_end_ptr == argument || *timeout_end_ptr != '\0' || errno == ERANGE ||
+        captured_timeout < 0 || captured_timeout > INT_MAX) {
+        fprintf(stderr, "[ERROR] - Control reply timeout must be an integer between 0 and %d milliseconds.\n", INT_MAX);
+        return -1;
+    }
+
+    // Store the validated timeout, using the disabled value if the caller supplied 0
+    if (captured_timeout == 0) {
+        *timeout_ms = CONTROL_REPLY_TIMEOUT_DISABLED;
+    }
+    else {
+        *timeout_ms = (int)captured_timeout;
+    }
+
+    return 0;
+
+}
+
+//-------------------------------------------------------------------------------------------------------------------------------
+static void free_message_elements(char **message_elements, size_t element_count) {
+    /*  Internal helper function for freeing the message elements allocated before a parsing failure. */
+
+    // Free each allocated element and reset its pointer
+    for (size_t i = 0; i < element_count; i++) {
+        free(message_elements[i]);
+        message_elements[i] = NULL;
+    }
+
+}
+
+//-------------------------------------------------------------------------------------------------------------------------------
 int message_parser(char *message, char *command, char **message_elements, size_t message_elements_size) {
     /*  Function for parsing a provided message from the control port. It will extract any parameters from the message and store 
         them in the provided message_elements array. Primarily used for extracting the testing parameters from the GETREADY 
@@ -264,6 +305,7 @@ int message_parser(char *message, char *command, char **message_elements, size_t
         // Ensure that the max number of elements has not been exceeded
         if (token_index >= max_elements) {
             fprintf(stderr, "[ERROR] - Too many message elements, max allowed is %zu\n", max_elements);
+            free_message_elements(message_elements, token_index);
             return -1;
         }
 
@@ -272,15 +314,9 @@ int message_parser(char *message, char *command, char **message_elements, size_t
 
         // Ensure that the memory allocation was successful
         if (message_elements[token_index] == NULL) {
-
-            // Output a memory allocation error and free any previously allocated elements before returning
             fprintf(stderr, "[ERROR] - Memory allocation failed for message element %zu\n", token_index);
-
-            for (size_t i = 0; i < token_index; i++) {
-                free(message_elements[i]);
-            }
+            free_message_elements(message_elements, token_index);
             return -1;
-
         }
 
         // Copy the token into the current message element
@@ -317,16 +353,63 @@ int get_ready_formatter(TestParams *test_params, char *get_ready_message, size_t
 }
 
 //-------------------------------------------------------------------------------------------------------------------------------
+static int message_handler(TestController *test_controller, char *control_message, const char *expected_reply) {
+    /*  Helper function for sending a control message to the collector and waiting for its reply using the configured timeout.
+        It returns 0 if the reply matches the expected response or -1 if the exchange fails. */
+
+    // Get the configured reply timeout from the initialized controller
+    int control_reply_timeout_ms = test_controller->control_reply_timeout_ms;
+
+    // Select the default or indefinite wait value for controller_receive()
+    if (control_reply_timeout_ms == CONTROL_REPLY_TIMEOUT_DISABLED) {
+        control_reply_timeout_ms = 0;
+    }
+    else if (control_reply_timeout_ms <= 0) {
+        control_reply_timeout_ms = DEFAULT_CONTROL_REPLY_TIMEOUT_MS;
+    }
+
+    // Define a buffer to store the received reply from the collector
+    char received_reply[256];
+
+    // Send the control message to the collector machine
+    if (controller_send(test_controller, control_message) != 0) {
+        fprintf(stderr, "[ERROR] - Failed to send the %s command.\n", control_message);
+        return -1;
+    }
+
+    // Wait for the collector's reply using the configured timeout
+    if (controller_receive(test_controller, received_reply, sizeof(received_reply), control_reply_timeout_ms) != 0) {
+        fprintf(stderr, "[ERROR] - Failed to receive %s from the energy collector.\n", expected_reply);
+        return -1;
+    }
+
+    // If the message received was the ERROR flag, output a specific line to the terminal
+    if (strcmp(received_reply, "ERROR") == 0) {
+        fprintf(stderr, "[ERROR] - The collector reported a failed measurement command.\n");
+        return -1;
+    }
+
+    // Ensure that the received message was the one that was expected
+    if (strcmp(received_reply, expected_reply) != 0) {
+        fprintf(stderr, "[ERROR] - Expected %s from the energy collector, received %s.\n", expected_reply, received_reply);
+        return -1;
+    }
+
+    return 0;
+
+}
+
+//-------------------------------------------------------------------------------------------------------------------------------
 int control_handler(TestController *test_controller, TestParams *test_params) {
     /*  Function for handling the control actions based on the control type specified in the TestParams struct. It will send the
-        appropriate command to the collector machine based on the control type and parameters. */
+        appropriate command to the collector machine and use the controller's timeout when waiting for a reply. */
 
     // Determine which control action to perform based on the set control type
     switch (test_params->control_type) {
 
         case 1:
 
-            // Declare the GETREADY message and its size
+            // Declare the GETREADY message buffer and its size
             char get_ready_message[512];
             size_t message_size = sizeof(get_ready_message);
 
@@ -336,66 +419,48 @@ int control_handler(TestController *test_controller, TestParams *test_params) {
                 return -1;
             }
 
-            // Send the GETREADY message to the collector machine
-            if (controller_send(test_controller, get_ready_message) != 0) {
-                fprintf(stderr, "[ERROR] - Failed to send the GETREADY message.\n");
-                return -1;  
-            }
-
-            // Wait for the ready message to be received from the collector machine
-            char msg_buffer[256];
-            if (controller_receive(test_controller, msg_buffer, sizeof(msg_buffer)) != 0) {
-                fprintf(stderr, "[ERROR] - Failure in the controller receiver.\n");
+            // Send the GETREADY message and wait for the reply
+            if (message_handler(test_controller, get_ready_message, "READY") != 0) {
                 return -1;
             }
 
-            // Check if the received message is "READY"
-            if(strcmp(msg_buffer, "READY") == 0) {
-
-                // Send the start command and exit immediately to begin the test as quickly as possible
-                if (controller_send(test_controller, "START\n") != 0) {
-                    fprintf(stderr, "[ERROR] - Failed to send the start command.\n");
-                    return -1;
-                }
-                return 0;
-
-            }
-            else {
-                fprintf(stderr, "[ERROR] - Unexpected message received: %s\n", msg_buffer);
-                return -1;
-
-            }
-
-            break;
+            return 0;
 
         case 2:
-
-            // Send the STOP command to the collector machine
-            if (controller_send(test_controller, "STOP\n") != 0) {
-                fprintf(stderr, "[ERROR] - Failed to send the stop command.\n");
+            
+            // Send the STOP command and wait for the reply
+            if (message_handler(test_controller, "STOP\n", "SAVED") != 0) {
                 return -1;
             }
 
-            break;
+            return 0;
 
         case 3:
 
-            // Send the END command to the collector machine
+            // Send the END command directly and exit out
             if (controller_send(test_controller, "END\n") != 0) {
                 fprintf(stderr, "[ERROR] - Failed to send the end command.\n");
                 return -1;
             }
 
-            break;
+            return 0;
+
+        case 4:
+
+            // Send the ABORT command without waiting for a reply
+            if (controller_send(test_controller, "ABORT\n") != 0) {
+                fprintf(stderr, "[ERROR] - Failed to send the abort command.\n");
+                return -1;
+            }
+
+            return 0;
 
         default:
 
             // Output an error message for an invalid control type and return failure
             fprintf(stderr, "[ERROR] - Invalid control type specified.\n");
             return -1;
-            
-    }
 
-    return 0;
+    }
 
 }

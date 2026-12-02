@@ -17,8 +17,10 @@ sys_state_configure_flag="--set-default" # options (--set-default (default metho
 use_custom_control_ports=0 # flag for whether to use custom network control ports for energy collector communication (0 = no, 1 = yes)
 sys_state_set_ok=0
 trap_cleanup_done=0
+collector_needs_cleanup=0
 energy_baseline_duration=60
 signing_message_length=50
+control_reply_timeout_ms=""
 
 #-------------------------------------------------------------------------------------------------------------------------------
 function output_help() {
@@ -28,11 +30,12 @@ function output_help() {
     # Output the supported options and their usage to the user
     echo "Usage: tls_operations_energy_test.sh [options]"
     echo "Options:"
-    echo "--use-custom-sys-state                 Used to indicate that custom system state values should be set for the test instead of the default values"
-    echo "--use-custom-net-control-ports         Use custom network control ports for energy collector communication"
-    echo "--energy-baseline-duration=<TIME>      Baseline measurement duration in positive whole seconds (default: 60)"
-    echo "--set-signing-message-length=<BYTES>   Set the length of the signing message in bytes (default: 50)"
-    echo "--help                                 Display the help message"
+    echo "--use-custom-sys-state                        Used to indicate that custom system state values should be set for the test instead of the default values"
+    echo "--use-custom-net-control-ports                Use custom network control ports for energy collector communication"
+    echo "--energy-baseline-duration=<TIME>             Baseline measurement duration in positive whole seconds (default: 60)"
+    echo "--set-signing-message-length=<BYTES>          Set the length of the signing message in bytes (default: 50)"
+    echo "--custom-energy-control-reply-timeout=<MS>    Set how long the tester waits for control replies from the collector (default: 30000 ms, 0 waits indefinitely)"
+    echo "--help                                        Display the help message"
     
 }
 
@@ -91,6 +94,18 @@ function parse_args() {
                 # Ensure that the signing message length is a positive integer
                 if [[ ! "$signing_message_length" =~ ^[1-9][0-9]*$ ]]; then
                     echo "[ERROR] - Signing message length must be a positive integer in bytes." >&2
+                    exit 1
+                fi
+
+                shift
+                ;;
+
+            --custom-energy-control-reply-timeout=*)
+
+                # Extract the timeout value and check that it fits the control sender's integer range
+                control_reply_timeout_ms="${1#*=}"
+                if [[ ! "$control_reply_timeout_ms" =~ ^0*([0-9]{1,10})$ ]] || (( 10#${BASH_REMATCH[1]} > 2147483647 )); then
+                    echo "[ERROR] - Control reply timeout must be an integer between 0 and 2147483647 milliseconds." >&2
                     exit 1
                 fi
 
@@ -493,6 +508,11 @@ function trap_handler() {
     # Disable traps during cleanup to avoid recursive trap execution.
     trap - EXIT INT TERM
 
+    # Abort the collector session if testing exits before END is sent successfully
+    if [ "$collector_needs_cleanup" -eq 1 ]; then
+        "$control_sender" --abort-testing "${communication_flags[@]}"
+    fi
+
     # Restore the system state to its default setting
     sys_state_configure "test_end"
     cleanup_status=$?
@@ -554,7 +574,7 @@ function configure_control_method() {
 
                 # Output the selected serial port and set the communication flags
                 echo -e "Using serial port: $serial_port_name\n"
-                communication_flags=(-Z serial -S "$serial_port_name")
+                communication_flags=(--controller-method serial --serial-port "$serial_port_name")
 
                 break
                 ;;
@@ -584,10 +604,9 @@ function configure_control_method() {
                 fi
 
                 # Set the communication flags based on the user inputs and set communication parameters
-                if [ "$use_custom_control_ports" -eq 0 ]; then
-                    communication_flags=(-Z network -L "$local_ip" -Q "$remote_ip")
-                else
-                    communication_flags=(-Z network -L "$local_ip" -Q "$remote_ip" -N "$local_port" -J "$remote_port")
+                communication_flags=(--controller-method network --local-ip "$local_ip" --remote-ip "$remote_ip")
+                if [ "$use_custom_control_ports" -ne 0 ]; then
+                    communication_flags+=(--custom-local-port "$local_port" --custom-remote-port "$remote_port")
                 fi
 
                 break
@@ -600,7 +619,12 @@ function configure_control_method() {
 
         esac
 
-    done 
+    done
+
+    # Pass the custom reply timeout to the control sender for either communication method
+    if [[ -n "$control_reply_timeout_ms" ]]; then
+        communication_flags+=("--custom-control-reply-timeout=$control_reply_timeout_ms")
+    fi
 
 }
 
@@ -673,24 +697,57 @@ function get_test_options() {
 }
 
 #-------------------------------------------------------------------------------------------------------------------------------
+function check_controller_exit_code() {
+    # Helper function for checking the result of a collector command. If the command fails, the script exits and its trap
+    # aborts the collector session.
+
+    # Store the passed argument variables locally
+    local passed_exit_code=$1
+    local handshake_type=$2
+
+    # Ensure that the passed handshake type is valid
+    if [[ "$handshake_type" != "START"  && "$handshake_type" != "STOP" && "$handshake_type" != "END" ]]; then
+
+        # Output an error message to the terminal for the incorrect passed type
+        echo "[ERROR] - Invalid handshake type has been passed to the check_controller_exit_code helper function"
+        exit 1
+
+    fi
+
+    # Check if the passed exit code was successful
+    if [ $passed_exit_code -ne 0 ]; then
+
+        # Output the error message to the terminal and exit
+        echo "[ERROR] - The $handshake_type command to the energy collector failed, exiting testing."
+        exit 1
+        
+    fi
+
+}
+
+#-------------------------------------------------------------------------------------------------------------------------------
 function get_baseline() {
     # Function for getting the baseline energy consumption for the testing machine. The function communicates with the
     # energy collector to signal the start and end of the baseline measurement, and includes a configurable sleep period to allow for
     # the measurement to be taken.
 
-    # Send the GETREADY message to the collector for baseline measurement
+    # Send the GETREADY message to the collector
     "$control_sender" -s \
         -T "tls_operations_baseline" \
         -A "baseline" \
         -R "1" \
         -P "$energy_poll_rate" \
         "${communication_flags[@]}"
+    exit_code=$?
+    check_controller_exit_code $exit_code "START"
 
     # Sleep for the specified baseline duration to measure the system's idle power consumption (default - 60 secs)
     sleep "$energy_baseline_duration"
 
     # Send test stop message to the collector
     "$control_sender" -t "${communication_flags[@]}"
+    exit_code=$?
+    check_controller_exit_code $exit_code "STOP"
 
 }
 
@@ -759,7 +816,7 @@ function create_common_files() {
 
         # Ensure that all required files were created
         if [[ ! -f "$priv_key_path" || ! -f "$pub_key_path" || ! -f "$ct_path" ]]; then
-            echo -e "Error generating keys or ciphertext for $testing_alg, please check the OpenSSL installation and try again."
+            echo -e "[ERROR] -  Generating keys or ciphertext for $testing_alg failed, please check the OpenSSL installation and try again."
             exit 1
         fi
 
@@ -784,7 +841,6 @@ function create_common_files() {
         # Create the fixed random message for signing/verification testing
         if ! head -c "$signing_message_length" /dev/urandom > "$msg_path"; then
             echo "[ERROR] - Failed to generate the $signing_message_length-byte signing message for $testing_alg." >&2
-            "$control_sender" --end-testing "${communication_flags[@]}"
             exit 1
         fi
 
@@ -793,7 +849,7 @@ function create_common_files() {
 
         # Ensure that all required files were created
         if [[ ! -f "$priv_key_path" || ! -f "$pub_key_path" || ! -f "$sig_path" || ! -f "$msg_path" ]]; then
-            echo -e "Error generating keys, message, or signature for $testing_alg, please check the OpenSSL installation and try again."
+            echo -e "[ERROR] -  Generating keys, message, or signature for $testing_alg failed, please check the OpenSSL installation and try again."
             exit 1
         fi
 
@@ -818,7 +874,6 @@ function create_common_files() {
         # Create the fixed random message for signing/verification testing
         if ! head -c "$signing_message_length" /dev/urandom > "$msg_path"; then
             echo "[ERROR] - Failed to generate the $signing_message_length-byte signing message for $testing_alg." >&2
-            "$control_sender" --end-testing "${communication_flags[@]}"
             exit 1
         fi
 
@@ -833,7 +888,7 @@ function create_common_files() {
 
         # Ensure that all required files were created
         if [[ ! -f "$priv_key_path" || ! -f "$pub_key_path" || ! -f "$sig_path" || ! -f "$msg_path" ]]; then
-            echo -e "Error generating keys, message, or signature for $testing_alg, please check the OpenSSL installation and try again."
+            echo -e "[ERROR] - Generating keys, message, or signature for $testing_alg failed, please check the OpenSSL installation and try again."
             exit 1
         fi
 
@@ -877,7 +932,7 @@ function create_common_files() {
         # Ensure that all required files were created
         for file in "${file_vars[@]}"; do
             if [[ ! -f "$file" ]]; then
-                echo -e "Error generating keys or shared secrets for $testing_alg, please check the OpenSSL installation and try again."
+                echo -e "[ERROR] - Generating keys or shared secrets for $testing_alg failed, please check the OpenSSL installation and try again."
                 exit 1
             fi
         done
@@ -926,12 +981,7 @@ function pqc_kem_testing()  {
             -P "$energy_poll_rate" \
             "${communication_flags[@]}"
         exit_code=$?
-
-        # Ensure no issues with the command
-        if [ $exit_code -ne 0 ]; then
-            echo -e "[ERROR] - Error sending GETREADY message to energy collector, please check the connection and try again."
-            exit 1
-        fi
+        check_controller_exit_code $exit_code "START"
 
         # Perform the keygen test for the defined number of iterations
         for ((i=1; i<=operation_iterations; i++)); do
@@ -950,6 +1000,8 @@ function pqc_kem_testing()  {
 
         # Send the testing complete message to the collector
         "$control_sender" -t "${communication_flags[@]}"
+        exit_code=$?
+        check_controller_exit_code $exit_code "STOP"
 
         # Output the current test being performed to the user
         echo "Testing KEM $kem_alg - Encaps"
@@ -962,12 +1014,7 @@ function pqc_kem_testing()  {
             -P "$energy_poll_rate" \
             "${communication_flags[@]}"
         exit_code=$?
-
-        # Ensure there was no issues with the command execution
-        if [ $exit_code -ne 0 ]; then
-            echo -e "[ERROR] - Error sending GETREADY message to energy collector, please check the connection and try again."
-            exit 1
-        fi
+        check_controller_exit_code $exit_code "START"
 
         # Perform the encapsulation test for the defined number of iterations
         for ((i=1; i<=operation_iterations; i++)); do
@@ -986,6 +1033,8 @@ function pqc_kem_testing()  {
 
         # Send the testing complete message to the collector
         "$control_sender" -t "${communication_flags[@]}"
+        exit_code=$?
+        check_controller_exit_code $exit_code "STOP"
 
         # Output the current test being performed to the user
         echo "Testing KEM $kem_alg - Decaps"
@@ -998,12 +1047,7 @@ function pqc_kem_testing()  {
             -P "$energy_poll_rate" \
             "${communication_flags[@]}"
         exit_code=$?
-
-        # Ensure there was no issues with the command execution
-        if [ $exit_code -ne 0 ]; then
-            echo -e "[ERROR] - Error sending GETREADY message to energy collector, please check the connection and try again."
-            exit 1
-        fi
+        check_controller_exit_code $exit_code "START"
 
         # Perform the decapsulation test for the defined number of iterations
         for ((i=1; i<=operation_iterations; i++)); do
@@ -1022,6 +1066,8 @@ function pqc_kem_testing()  {
 
         # Send the testing complete message to the collector
         "$control_sender" -t "${communication_flags[@]}"
+        exit_code=$?
+        check_controller_exit_code $exit_code "STOP"
 
     done
 
@@ -1066,12 +1112,7 @@ function pqc_sig_testing() {
             -P "$energy_poll_rate" \
             "${communication_flags[@]}"
         exit_code=$?
-
-        # Ensure no issues with the command
-        if [ $exit_code -ne 0 ]; then
-            echo -e "[ERROR] - Error sending GETREADY message to energy collector, please check the connection and try again."
-            exit 1
-        fi
+        check_controller_exit_code $exit_code "START"
 
         # Perform the keygen test for the defined number of iterations
         for ((i=1; i<=operation_iterations; i++)); do
@@ -1090,6 +1131,8 @@ function pqc_sig_testing() {
 
         # Send the testing complete message to the collector
         "$control_sender" -t "${communication_flags[@]}"
+        exit_code=$?
+        check_controller_exit_code $exit_code "STOP"
 
         # Output the current test being performed to the user
         echo "Testing SIG $sig_alg - Sign"
@@ -1102,12 +1145,7 @@ function pqc_sig_testing() {
             -P "$energy_poll_rate" \
             "${communication_flags[@]}"
         exit_code=$?
-
-        # Ensure no issues with the command
-        if [ $exit_code -ne 0 ]; then
-            echo -e "[ERROR] - Error sending GETREADY message to energy collector, please check the connection and try again."
-            exit 1
-        fi
+        check_controller_exit_code $exit_code "START"
 
         # Perform the signing test for the defined number of iterations
         for ((i=1; i<=operation_iterations; i++)); do
@@ -1126,6 +1164,8 @@ function pqc_sig_testing() {
 
         # Send the testing complete message to the collector
         "$control_sender" -t "${communication_flags[@]}"
+        exit_code=$?
+        check_controller_exit_code $exit_code "STOP"
 
         # Output the current test being performed to the user
         echo "Testing SIG $sig_alg - Verify"
@@ -1138,12 +1178,7 @@ function pqc_sig_testing() {
             -P "$energy_poll_rate" \
             "${communication_flags[@]}"
         exit_code=$?
-
-        # Ensure no issues with the command
-        if [ $exit_code -ne 0 ]; then
-            echo -e "[ERROR] - Error sending GETREADY message to energy collector, please check the connection and try again."
-            exit 1
-        fi
+        check_controller_exit_code $exit_code "START"
 
         # Perform the verification test for the defined number of iterations
         for ((i=1; i<=operation_iterations; i++)); do
@@ -1162,6 +1197,8 @@ function pqc_sig_testing() {
 
         # Send the testing complete message to the collector
         "$control_sender" -t "${communication_flags[@]}"
+        exit_code=$?
+        check_controller_exit_code $exit_code "STOP"
 
     done
 
@@ -1266,12 +1303,7 @@ function classic_sig_testing() {
             -P "$energy_poll_rate" \
             "${communication_flags[@]}"
         exit_code=$?
-
-        # Ensure there was no issues with the command execution
-        if [ $exit_code -ne 0 ]; then
-            echo -e "[ERROR] - Error sending GETREADY message to energy collector, please check the connection and try again."
-            exit 1
-        fi
+        check_controller_exit_code $exit_code "START"
 
         # Perform the keygen test for the defined number of iterations
         for ((i=1; i<=operation_iterations; i++)); do
@@ -1290,6 +1322,8 @@ function classic_sig_testing() {
 
         # Send the testing complete message to the collector
         "$control_sender" -t "${communication_flags[@]}"
+        exit_code=$?
+        check_controller_exit_code $exit_code "STOP"
 
         # Output the current test being performed to the user
         echo "Testing Classic SIG $sig_alg - Sign"
@@ -1302,12 +1336,7 @@ function classic_sig_testing() {
             -P "$energy_poll_rate" \
             "${communication_flags[@]}"
         exit_code=$?
-
-        # Ensure there was no issues with the command execution
-        if [ $exit_code -ne 0 ]; then
-            echo -e "[ERROR] - Error sending GETREADY message to energy collector, please check the connection and try again."
-            exit 1
-        fi
+        check_controller_exit_code $exit_code "START"
 
         # Perform the signing test for the defined number of iterations
         for ((i=1; i<=operation_iterations; i++)); do
@@ -1333,6 +1362,8 @@ function classic_sig_testing() {
 
         # Send the testing complete message to the collector
         "$control_sender" -t "${communication_flags[@]}"
+        exit_code=$?
+        check_controller_exit_code $exit_code "STOP"
 
         # Output the current test being performed to the user
         echo "Testing Classic SIG $sig_alg - Verify"
@@ -1345,12 +1376,7 @@ function classic_sig_testing() {
             -P "$energy_poll_rate" \
             "${communication_flags[@]}"
         exit_code=$?
-
-        # Ensure there was no issues with the command execution
-        if [ $exit_code -ne 0 ]; then
-            echo -e "[ERROR] - Error sending GETREADY message to energy collector, please check the connection and try again."
-            exit 1
-        fi
+        check_controller_exit_code $exit_code "START"
 
         # Perform the verification test for the defined number of iterations
         for ((i=1; i<=operation_iterations; i++)); do
@@ -1378,6 +1404,8 @@ function classic_sig_testing() {
 
         # Send the testing complete message to the collector
         "$control_sender" -t "${communication_flags[@]}"
+        exit_code=$?
+        check_controller_exit_code $exit_code "STOP"
 
     done
 
@@ -1431,12 +1459,7 @@ function classic_key_exchange_testing() {
             -P "$energy_poll_rate" \
             "${communication_flags[@]}"
         exit_code=$?
-
-        # Ensure there was no issues with the command execution
-        if [ $exit_code -ne 0 ]; then
-            echo -e "[ERROR] - Error sending GETREADY message to energy collector, please check the connection and try again."
-            exit 1
-        fi
+        check_controller_exit_code $exit_code "START"
 
         # Perform the keygen test for the defined number of iterations
         for ((i=1; i<=operation_iterations; i++)); do
@@ -1455,6 +1478,8 @@ function classic_key_exchange_testing() {
 
         # Send the keygen testing complete message to the collector
         "$control_sender" -t "${communication_flags[@]}"
+        exit_code=$?
+        check_controller_exit_code $exit_code "STOP"
 
         # Output the current test to the user
         echo "Testing Classic Key Exchange $key_exchange_alg - Derive"
@@ -1467,12 +1492,7 @@ function classic_key_exchange_testing() {
             -P "$energy_poll_rate" \
             "${communication_flags[@]}"
         exit_code=$?
-
-        # Ensure there was no issues with the command execution
-        if [ $exit_code -ne 0 ]; then
-            echo -e "[ERROR] - Error sending GETREADY message to energy collector, please check the connection and try again."
-            exit 1
-        fi
+        check_controller_exit_code $exit_code "START"
 
         # Perform the derivation test for the defined number of iterations
         for ((i=1; i<=operation_iterations; i++)); do
@@ -1497,6 +1517,8 @@ function classic_key_exchange_testing() {
 
         # Send the testing complete message to the collector
         "$control_sender" -t "${communication_flags[@]}"
+        exit_code=$?
+        check_controller_exit_code $exit_code "STOP"
 
     done
 
@@ -1541,6 +1563,7 @@ function main() {
 
     # Gather the baseline energy measurement
     echo -e "Gathering baseline energy measurement ($energy_baseline_duration seconds)...\n"
+    collector_needs_cleanup=1
     get_baseline
     echo -e "Baseline energy measurement complete\n"
 
@@ -1565,6 +1588,9 @@ function main() {
 
     # Send END testing message to the collector
     "$control_sender" --end-testing "${communication_flags[@]}"
+    exit_code=$?
+    check_controller_exit_code $exit_code "END"
+    collector_needs_cleanup=0
 
     # Output the test completion message to the terminal
     echo -e "\nAll testing runs completed"

@@ -13,6 +13,7 @@ If you prefer to make use of the automated energy usage testing provided by PQC-
   - [Configuring the Testing Parameters](#configuring-the-testing-parameters)
 - [Advanced Options](#advanced-options)
   - [Configuring the Baseline Duration](#configuring-the-baseline-duration)
+  - [Configuring the Collector Reply Timeout](#configuring-the-collector-reply-timeout)
   - [Configuring the Signing Message Length](#configuring-the-signing-message-length)
   - [Configuring Network Controller Ports](#configuring-network-controller-ports)
   - [Skipping the Welcome Message](#skipping-the-welcome-message)
@@ -65,6 +66,8 @@ Once the energy usage testing environment is setup, you can run the computationa
 
 Once the tool has started, it will then prompt the user to configure the controller and testing parameters.
 
+If the tester detects a failure, it will attempt to cancel the collection session and exit with an error. If the tester is stopped manually and the collector is still running, stop the collector on the collection machine. If the collector cannot be stopped directly, call `control_sender --abort-testing` from the testing machine using the same control signalling parameters. For details on the connection options, please refer to [Control Sender Program Usage](energy_collector_usage_guide.md#control-sender-program-usage).
+
 It is **important to note** that when running the testing tool manually, no changes are made to the system performance state unlike the automated testing method. It is recommended to manually set the system performance and fan speed (if applicable) to a set fixed value to ensure that variances in these parameters do not affect the base system power draw during the energy usage testing. Please refer to the relevant system documentation for information on how to set the system performance state and fan speed.
 
 ### Configuring the Testing Parameters
@@ -96,6 +99,7 @@ When the collection script parses these results, it creates detailed and condens
 The tool allows for the following advanced settings:
 
 - Setting the baseline measurement duration
+- Setting the collector reply timeout
 - Setting the signing message length
 - Setting custom network controller listening ports
 - Skipping the display of the welcome message
@@ -107,6 +111,13 @@ An example of using this flag to gather a baseline measurement for 120 seconds i
 
 ```bash
 ./comp_energy_tester --energy-baseline-duration=120
+```
+
+### Configuring the Collector Reply Timeout
+By default, the computational energy usage testing tool will wait up to **30000 milliseconds** (30 seconds) for each control reply from the collector. This duration can be configured by passing `-X <MS>` or `--custom-control-reply-timeout=<MS>` when calling the tool. The specified duration must be a whole number of milliseconds. A value of `0` allows the tool to wait indefinitely.
+
+```bash
+./comp_energy_tester --custom-control-reply-timeout=45000
 ```
 
 ### Configuring the Signing Message Length

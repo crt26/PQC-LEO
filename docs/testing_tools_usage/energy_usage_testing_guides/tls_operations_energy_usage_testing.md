@@ -50,6 +50,7 @@ Once the environment is ready and the collection machine has been activated, the
 Additional command line arguments can be passed to the testing script which enable advanced customisation of the automated testing process. For details of all advanced testing options, please refer to the [Energy Usage Testing Guide](../pqc_energy_usage_testing.md#advanced-testing-options). Of these advanced options, the ones supported by the TLS operations energy usage script are:
 
 - `--energy-baseline-duration=<TIME>`
+- `--custom-energy-control-reply-timeout=<MS>`
 - `--set-signing-message-length=<BYTES>`
 - `--use-custom-sys-state`
 - `--use-custom-net-control-ports`
@@ -84,7 +85,7 @@ After testing completes, the raw output from the TLS operations energy usage tes
 
 Where `machine_x` refers to the assigned Machine-ID. If no ID was specified, the default ID of 1 is used.
 
-By default, the automated collection script will trigger the parsing system upon completion of testing, which processes the raw output into structured CSV files. These parsed results are saved in:
+By default, the automated collection script will trigger the parsing system after the collection session has completed successfully. The parser processes the raw output into structured CSV files and saves them to the following directory.
 
 `test_data/results/energy_test_results/tls_operations_energy_results/machine_x`
 

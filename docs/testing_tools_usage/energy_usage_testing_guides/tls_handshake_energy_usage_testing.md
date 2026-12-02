@@ -59,6 +59,8 @@ An example of using this flag to gather a baseline measurement for 120 seconds i
 ./pqc_tls_performance_test.sh --enable-energy-testing --energy-baseline-duration=120
 ```
 
+The time the client machine waits for a reply from the collector can be configured by passing `--custom-energy-control-reply-timeout=<MS>` alongside `--enable-energy-testing` when calling the client machine script. For details on this flag, please refer to [Collector Reply Timeout](../pqc_energy_usage_testing.md#collector-reply-timeout).
+
 ## Configuring the Testing Parameters
 The testing parameters for TLS handshake energy usage testing are configured using the same general process as standard TLS handshake testing. However, some standard TLS handshake testing parameters do not apply, and additional energy usage testing parameters must be configured when the `--enable-energy-testing` flag is passed to the client-side testing script.
 
@@ -88,11 +90,13 @@ After testing completes, the raw output from the TLS handshake energy usage test
 
 Where `machine_x` refers to the assigned Machine-ID. If no ID was specified, the default ID of 1 is used.
 
-By default, the automated collection script will trigger the parsing system upon completion of testing, which processes the raw energy usage output into structured CSV files. These parsed results are saved in:
+By default, the automated collection script will trigger the parsing system after the collection session has completed successfully. The parser processes the raw energy usage output into structured CSV files and saves them to the following directory.
 
 `test_data/results/energy_test_results/tls_handshake_energy_results/machine_x`
 
 The parsed TLS handshake energy results are separated into `classic`, `pqc`, and `hybrid_pqc` subdirectories.
+
+The client script checks the result from OpenSSL `s_time` after the energy measurement has been saved. If this check fails and the collection session is cancelled, the saved raw result file will remain on the collection machine and the collection script will skip automatic result parsing.
 
 If the user chooses to retain the TLS handshake performance results during client configuration, the raw results are stored on the client machine in:
 

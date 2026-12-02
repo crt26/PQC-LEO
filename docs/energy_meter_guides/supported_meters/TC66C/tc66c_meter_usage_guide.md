@@ -11,6 +11,7 @@ This document provides a comprehensive guide on using the TC66C USB-C energy met
 - [Configuring the Device for Automated Energy Testing](#configuring-the-device-for-automated-energy-testing)
   - [General Environment Layout](#general-environment-layout)
   - [TC66C Device Connection Layout](#tc66c-device-connection-layout)
+  - [TC66C Serial Port Permissions](#tc66c-serial-port-permissions)
   - [TC66C Power Switch Power Delivery (PD) Switch Configuration](#tc66c-power-switch-power-delivery-pd-switch-configuration)
 - [Additional Documentation](#additional-documentation)
 
@@ -80,6 +81,23 @@ Where:
 - **USB-3 (USB-C)** - is connected to the power source and is used to provide power to the testing device that is being tested through the TC66C device.
 
 Whilst the TC66C device supports Bluetooth wireless communication, PQC-LEO does not currently support the use of the TC66C device via Bluetooth wireless communication. The TC66C device must be connected to the collection machine via USB-2 (micro-USB) for energy data collection to work with PQC-LEO.
+
+### TC66C Serial Port Permissions
+When the TC66C is connected through USB, Linux presents it as a serial device on the collection machine. The collector uses this serial port to request and receive energy readings, so the user account running the collector must have read and write access to the device.
+
+To check the device permissions and owning group, run the following command on the collection machine using the TC66C device path in place of `/dev/ttyUSB0`.
+
+```bash
+ls -lL /dev/ttyUSB0
+```
+
+If access is provided by a serial device group, replace `SERIAL_GROUP` with the group used on your system, such as `dialout`. Run the following command whilst logged in as the user who will run the collector.
+
+```bash
+sudo usermod -aG SERIAL_GROUP "$USER"
+```
+
+Once the user has been added to the group, log out and back in. If using SSH, reconnect to the collection machine. Run `id -nG` to confirm that the user is a member of the serial device group before starting the collector. If the device uses a different permissions setup, follow the system documentation for granting read and write access to the collector account.
 
 ### TC66C Power Switch Power Delivery (PD) Switch Configuration
 The TC66C device supports configuring how it is powered and how it handles USB-C Power Delivery (PD). This functionality is controlled by two physical switches on the device and should be configured before starting an automated energy usage test.

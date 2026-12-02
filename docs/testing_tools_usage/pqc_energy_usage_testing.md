@@ -25,6 +25,7 @@ The relevant automated energy usage testing scripts can be found in the `scripts
 - [Performing the Automated Energy Usage Testing](#performing-the-automated-energy-usage-testing)
 - [Advanced Testing Options](#advanced-testing-options)
   - [Baseline Measurement Duration](#baseline-measurement-duration)
+  - [Collector Reply Timeout](#collector-reply-timeout)
   - [Signing Message Length](#signing-message-length)
   - [Custom System Performance State Configuration](#custom-system-performance-state-configuration)
   - [Custom Control Signalling Ports](#custom-control-signalling-ports)
@@ -96,11 +97,11 @@ For further details on supported algorithms, please refer to the following docum
 [Supported Algorithms](../supported_algorithms.md)
 
 ## Automated Testing Process
-To understand the steps that should be taken to prepare the testing environment for energy usage testing, it is important to first understand the general process that is followed when using the automated testing scripts. The below image details the general steps taken during testing to signal and coordinate the testing and energy data collection process between the testing machine and the collection machine.
+The testing machine and collection machine use the configured control signalling channel to coordinate the collection of energy usage metrics for each test.
 
 <img src="../_doc_images/energy_automated_testing_process.png" alt="Automated energy testing process" width="800">
 
-The control signalling and coordination process between the testing machine and the collection machine is facilitated through the use of a communication channel between the two machines. The communication channel is used to indicate when testing is starting and stopping, which in turn signals when energy data collection should start and stop on the collection machine.
+Before each test begins, the testing machine sends `GETREADY` to the collection machine. The collector will create the result file and take a baseline reading before sending `READY`, which signals that the test can begin. The collector continues to poll the energy meter during the test. Once the test has completed, the testing machine sends `STOP` and waits for `SAVED`, which confirms that the collector has taken the final reading and closed the result file. This process is repeated for each measurement. The testing machine sends `END` once the final measurement has been saved.
 
 ## Enabling Support for Test Control Signalling
 Currently the control signalling process can utilise either a network-based communication channel or a serial communication channel. The following sub-sections provide an overview of the general steps that should be taken to support the use of each type of communication channel for control signalling when using the automated testing scripts.
@@ -146,9 +147,9 @@ When using the automated testing scripts and collection tools provided by PQC-LE
 How the energy meter is accessed and utilised will differ depending on the specific energy meter being used and the way in which it is set up. For details on how to set up and configure supported energy meters for use with the automated testing scripts, please refer to the [Supported Energy Meters](../energy_meter_guides/energy_meter_support.md) guide.
 
 ### Setting up the Energy Meter for Data Collection
-When using the automated testing scripts, the energy meter must be configured so that the collection machine can access the energy usage metrics collected during testing. The setup process depends on the specific energy meter being used and how it is connected.
+Before starting the collector, connect the energy meter to the collection machine and ensure that the account running the collector has permission to access it. The required setup depends on the selected meter and its connection method.
 
-For instructions on configuring supported energy meters for use with the automated testing scripts, refer to the [Supported Energy Meters](../energy_meter_guides/energy_meter_support.md) guide.
+For instructions specific to the selected meter, please refer to its usage guide listed under [Supported Energy Meters](../energy_meter_guides/energy_meter_support.md).
 
 ### Preparing the Collection Machine for Data Collection
 After the energy meter is properly connected to the collection machine, the following script located in the `scripts/test_scripts` directory can be used to start the energy usage data collection process on the collection machine:
@@ -163,11 +164,11 @@ Once the script has been called, the user will then be prompted to enter in the 
 
 - Which test collection type is being performed (out of the supported energy usage testing types)
 - Whether the results should have a custom Machine-ID assigned to them
-- The number of test runs that will be performed
+- The number of test runs to use when parsing the collected results
 
 After these parameters have been entered, the script will prompt the user to configure the communication channel that will be used for control signalling between the testing machine and the collection machine. For details on how to set up the communication channel, please refer to [Enabling Support for Test Control Signalling](#enabling-support-for-test-control-signalling).
 
-Finally, after the communication channel has been configured, the script will prompt the user to select which supported energy meter type will be used for data collection. After the meter type has been selected, the remaining device-specific communication setup prompts are shown (for example selecting the serial port used by the meter). This process may differ between devices, so please refer to the relevant energy meter documentation for details on configuration steps.
+Finally, after the communication channel has been configured, the script will prompt the user to select which supported energy meter type will be used for data collection. After the meter type has been selected, the remaining device-specific communication setup prompts are shown (for example selecting the serial port used by the meter). This process may differ between devices, so please refer to the relevant energy meter documentation for details on configuration steps. Start the testing machine once the collector displays that it is waiting for its first connection.
 
 ## Performing the Automated Energy Usage Testing
 After the testing environment has been properly prepared and configured, the automated energy usage testing can be initiated. The process will differ depending on the specific type of energy usage testing being performed.
@@ -178,12 +179,15 @@ Please refer to the following guides for details on how to perform each of the s
 - [TLS Handshake Energy Usage Testing Guide](./energy_usage_testing_guides/tls_handshake_energy_usage_testing.md)
 - [TLS Operations Energy Usage Testing Guide](./energy_usage_testing_guides/tls_operations_energy_usage_testing.md)
 
-Once testing has been completed, the collected energy usage metrics will be available on the collection machine. Please refer to the **Outputted Results** section of the relevant testing guide for details on where the collected energy usage metrics data is stored and how to access it.
+Once testing has been completed, the collected energy usage metrics will be available on the collection machine. By default, the collection script will parse the results once the collector exits successfully. Please refer to the **Outputted Results** section of the relevant testing guide for details on where the results are stored.
+
+If the collector receives `ABORT`, it will discard any open measurement and exit with an error, so the collection script will skip automatic parsing. Stopping the collector manually can leave an incomplete raw result file. Previously saved raw result files will remain available on the collection machine.
 
 ## Advanced Testing Options
 The following advanced testing options can be enabled by passing the relevant command line arguments to the automated testing scripts:
 
 - Baseline Measurement Duration
+- Collector Reply Timeout
 - Signing Message Length
 - Custom System Performance State Configuration
 - Custom Control Signalling Ports
@@ -202,6 +206,17 @@ Examples of using this flag to gather a baseline measurement for 120 seconds in 
 When configuring the baseline duration for TLS handshake energy usage testing, the `--energy-baseline-duration` flag must be passed alongside `--enable-energy-testing` when calling the client machine script. The script will report an error if energy usage testing has not been enabled. The handshake test duration and energy meter polling interval are configured separately.
 
 The baseline measurement duration can also be configured when using the standalone `comp_energy_tester` tool. Please refer to the [Computational Energy Tester Tool Usage Guide](../project_tools_guides/comp_energy_tester_usage_guide.md#configuring-the-baseline-duration) for further information on using this functionality.
+
+### Collector Reply Timeout
+By default, the testing machine will wait up to **30000 milliseconds** (30 seconds) for each control reply from the collection machine. This duration can be configured by passing `--custom-energy-control-reply-timeout=<MS>` when calling the testing machine script for either serial or network control signalling. The specified value must be a whole number from `0` to `2147483647` milliseconds. A value of `0` allows the testing machine to wait indefinitely. The collection machine waits indefinitely for incoming commands.
+
+```bash
+./pqc_performance_energy_test.sh --custom-energy-control-reply-timeout=45000
+./pqc_tls_performance_test.sh --enable-energy-testing --custom-energy-control-reply-timeout=45000
+./tls_operations_energy_test.sh --custom-energy-control-reply-timeout=45000
+```
+
+When performing TLS handshake energy usage testing, pass this flag alongside `--enable-energy-testing` when calling the client machine script. The configured timeout applies to the energy collection control signalling. The client and server use a separate channel for coordinating the TLS tests.
 
 ### Signing Message Length
 By default, the computational and TLS operations energy usage tests use a **50-byte** message for signing and verification. This length can be configured by passing `--set-signing-message-length=<BYTES>` when calling the testing machine script. The specified length must be a positive whole number of bytes.
@@ -230,6 +245,10 @@ An example of using this flag when launching the testing script is as follows:
 ```
 ./pqc_performance_energy_test.sh --use-custom-eng-control-ports
 ```
+
+To configure custom ports on the collection machine, call the standalone `collector` program with `--use-custom-net-control-ports`. The collection machine's local port should match the testing machine's remote port, and the collection machine's remote port should match the testing machine's local port. For details on the collector options, please refer to the [Energy Collector Tool Usage Guide](../project_tools_guides/energy_collector_usage_guide.md#configuring-the-collector-program).
+
+To use the project parser after running the collector directly, place the raw result files in `test_data/up_results/energy_test_results/<test_type>/machine_<id>` within the project directory. For details on the supported test types and filename requirements, please refer to the [Parsing Scripts Usage Guide](../performance_results/parsing_scripts_usage_guide.md#additional-information-on-energy-usage-result-parsing).
 
 ## Additional Documentation
 - [Supported Energy Meters](../energy_meter_guides/energy_meter_support.md)
