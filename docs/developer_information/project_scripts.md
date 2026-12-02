@@ -320,10 +320,11 @@ The `energy_collector` tool must be present within the PQC-LEO testing environme
 
 **Accepted Script Arguments:**
 
-| **Flag**                   | **Description**                                          |
-|----------------------------|----------------------------------------------------------|
-| `--disable-result-parsing` | Disable the automatic result parsing for the test suite. |
-| `--help`                   | Display this help message.                               |
+| **Flag**                         | **Description**                                                      |
+|----------------------------------|----------------------------------------------------------------------|
+| `--disable-result-parsing`       | Disable the automatic result parsing for the test suite.             |
+| `--use-custom-eng-control-ports` | Use custom network control ports for energy collector communication. |
+| `--help`                         | Display this help message.                                           |
 
 ### pqc_performance_energy_test.sh
 This controller script provides automation for the PQC computational performance energy benchmarking. The script utilises the `comp_energy_tester` binary included within `comp_energy_tester` tool to perform PQC cryptographic operations using the Liboqs library whilst sending control signals to the collector machine, allowing energy usage metrics to be gathered for each individual KEM/sig algorithm's respective operations. The script will call the `comp_energy_tester` after configuring the environment and system performance state using the `system_state_configurer.sh` utility script. The script accepts command line flags to enable custom system state configuration and custom network control ports for energy collector communication, and restores system state upon completion or interruption.
@@ -353,7 +354,7 @@ If testing fails or is interrupted during collection, the script will attempt to
 | **Flag**                                     | **Description**                                                                                                   |
 |----------------------------------------------|-------------------------------------------------------------------------------------------------------------------|
 | `--use-custom-sys-state`                     | Used to indicate that custom system state values should be set for the test instead of the default values         |
-| `--use-custom-net-control-ports`             | Enable the use of custom network control ports for energy collector communication.                                |
+| `--use-custom-eng-control-ports`             | Enable the use of custom network control ports for energy collector communication.                                |
 | `--energy-baseline-duration=<TIME>`          | Set the energy baseline measurement duration in positive whole seconds (default: 60 seconds)                      |
 | `--custom-energy-control-reply-timeout=<MS>` | Set how long the tester waits for control replies from the collector (default: 30000 ms, `0` waits indefinitely). |
 | `--set-signing-message-length=<BYTES>`       | Set the message length in bytes for signing and verification tests (default: 50 bytes)                            |

@@ -54,7 +54,7 @@ The program accepts the following command line arguments:
 
 | **Argument Shorthand** | **Argument Longhand**                  | **Functionality**                                                                                                 |
 |------------------------|----------------------------------------|-------------------------------------------------------------------------------------------------------------------|
-| `-c`                   | `--use-custom-net-control-ports`       | Use custom network control ports for energy testing control signalling                                            |
+| `-c`                   | `--use-custom-eng-control-ports`       | Use custom network control ports for energy testing control signalling                                            |
 | `-b <TIME>`            | `--energy-baseline-duration=<TIME>`    | Set the energy baseline measurement duration in positive whole seconds (default: 60 seconds)                      |
 | `-m <BYTES>`           | `--set-signing-message-length=<BYTES>` | Set the message length in bytes for signing and verification tests (default: 50 bytes)                            |
 | `-X <MS>`              | `--custom-control-reply-timeout=<MS>`  | Set how long the tester waits for control replies from the collector (default: 30000 ms, `0` waits indefinitely). |
@@ -132,7 +132,7 @@ The script accepts the following command line arguments:
 |------------------------|----------------------------------|----------------------------------------------------------------------------------------------|
 | `-d`                   | `--results-dir`                  | Specify the directory to store results in (if not provided, will prompt for it during setup) |
 | `-s`                   | `--skip-welcome-message`         | Skip the welcome message on startup (useful for automated calling of the script)             |
-| `-c`                   | `--use-custom-net-control-ports` | Use custom network control ports for energy testing control signalling                       |
+| `-c`                   | `--use-custom-eng-control-ports` | Use custom network control ports for energy testing control signalling                       |
 | `-h`                   | `--help`                         | Display the help message                                                                     |
 
 ### control_sender

@@ -115,7 +115,7 @@ function parse_args() {
             --use-custom-eng-control-ports)
 
                 # Append the argument to the custom_flags array to pass to the tester
-                custom_flags+=("--use-custom-net-control-ports")
+                custom_flags+=("$1")
                 shift
                 ;;
 

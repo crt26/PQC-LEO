@@ -130,7 +130,7 @@ By default, the computational energy usage testing tool uses a **50-byte** messa
 ### Configuring Network Controller Ports
 The computational energy usage testing tool also provides the ability to configure the network ports used for the control signalling functionality. This can be done by passing the following command line arguments to the tool:
 
-`-c | --use-custom-net-control-ports`
+`-c | --use-custom-eng-control-ports`
 
 For example:
 ```bash
