@@ -78,15 +78,9 @@ function setup_base_env() {
         openssl_lib_path="$openssl_path/lib"
     fi
 
-    # Export the OpenSSL library filepath
+    # Export the OpenSSL library filepath and set the global command variable
     export LD_LIBRARY_PATH="$openssl_lib_path:$LD_LIBRARY_PATH"
-
-    # Set the OpenSSL command based on whether standard testing or energy testing is being performed
-    if [ "$ENABLE_ENERGY_TESTING" -eq 0 ]; then
-        openssl_cmd="$openssl_path/bin/openssl"
-    else
-        openssl_cmd="taskset -c $TARGET_CPU_CORE $openssl_path/bin/openssl"
-    fi
+    openssl_cmd="$openssl_path/bin/openssl"
 
     # Declare the current group var that will be passed to DEFAULT_GROUP env var when changing the test type
     current_group=""
@@ -104,6 +98,28 @@ function setup_base_env() {
     if [ -z "$CONTROL_SLEEP_TIME" ] && [ -z "$DISABLE_CONTROL_SLEEP" ]; then
         echo "[ERROR] - Control sleep time env variable not set. This likely indicates a broader issue with the TLS benchmarking controller script."
         exit 1
+    fi
+
+    # Ensure that the configure system state flag has been set in the environment and contains a value
+    if [ -n "$SYSTEM_STATE_CONFIGURED" ]; then
+
+        # Check that the if the system state has been configured, that a target CPU core value has been set
+        if [ "$SYSTEM_STATE_CONFIGURED" -eq 1 ] && [ -z "$TARGET_CPU_CORE" ]; then
+            echo "[ERROR] - The system state has been configured, but the target CPU core env variable has not been set."
+            exit 1
+        fi
+
+    else
+
+        # Output the error message that the system state configured env variable has not been set and exit the script
+        echo "[ERROR] - The system state configured environment variable has not been set, a wider issue with the benchmarking controller is present"
+        exit 1
+
+    fi
+
+    # Define the global CPU affinity command based on if the system state has been configured
+    if [ "$SYSTEM_STATE_CONFIGURED" -eq 1 ]; then
+        cpu_affinity=(taskset -c "$TARGET_CPU_CORE")
     fi
     
 }
@@ -579,7 +595,8 @@ function pqc_tests() {
                             }
 
                             # Run the OpenSSL s_time process with the current test parameters and grab the exit code
-                            $openssl_cmd s_time \
+                            "${cpu_affinity[@]}" "$openssl_cmd" \
+                                s_time \
                                 -connect "${SERVER_IP}:${S_SERVER_PORT}" \
                                 -CAfile  "$cert_file" \
                                 -time    "$TIME_NUM" \
@@ -620,7 +637,8 @@ function pqc_tests() {
                                 check_energy_controller_exit_code "$exit_code" "START" "$s_time_error_file"
 
                                 # Run the OpenSSL s_time process with the current test parameters and grab the exit code
-                                $openssl_cmd s_time \
+                                "${cpu_affinity[@]}" "$openssl_cmd" \
+                                    s_time \
                                     -connect "${SERVER_IP}:${S_SERVER_PORT}" \
                                     -CAfile  "$cert_file" \
                                     -time    "$TIME_NUM" \
@@ -778,7 +796,8 @@ function classic_tests() {
                             }
 
                             # Run the OpenSSL s_time process with the current test parameters and grab the exit code
-                            $openssl_cmd s_time \
+                            "${cpu_affinity[@]}" "$openssl_cmd" \
+                                s_time \
                                 -connect "${SERVER_IP}:${S_SERVER_PORT}" \
                                 -CAfile "$classic_cert_file" \
                                 -time "$TIME_NUM" \
@@ -817,7 +836,8 @@ function classic_tests() {
                                 check_energy_controller_exit_code $exit_code "START" $s_time_error_file
 
                                 # Run the OpenSSL s_time process with the current test parameters and grab the exit code
-                                $openssl_cmd s_time \
+                                "${cpu_affinity[@]}" "$openssl_cmd" \
+                                    s_time \
                                     -connect "${SERVER_IP}:${S_SERVER_PORT}" \
                                     -CAfile "$classic_cert_file" \
                                     -time "$TIME_NUM" \
