@@ -17,6 +17,8 @@ function output_help() {
     echo "Usage: pqc_performance_test.sh [options]"
     echo "Options:"
     echo "  --disable-result-parsing       Disable the result parsing for the test suite."
+    echo "  --configure-system-state       Set the default CPU governor and select a CPU core for the speed tests."
+    echo "  --use-custom-sys-state         Select a custom CPU governor and speed test core (requires --configure-system-state)."
     echo "  --help                         Display this help message."
 
 }
@@ -98,6 +100,21 @@ function parse_args() {
                 shift
                 ;;
 
+            --configure-system-state)
+
+                # Set the global flag to indicate the system state should be configured
+                configure_sys_state=1
+                shift
+                ;;
+
+            --use-custom-sys-state)
+
+                # Set the flags to indicate that a custom system state is desired
+                use_custom_sys_state=1
+                sys_state_configure_flag="--set-custom"
+                shift
+                ;;
+
             *)
 
                 # Output an error message if an unknown option is passed
@@ -109,6 +126,12 @@ function parse_args() {
         esac
 
     done
+
+    # Ensure that if the user wants to use a custom sys state, that the configure sys state flag is also true
+    if [[ $use_custom_sys_state -eq 1 && $configure_sys_state -ne 1 ]]; then
+        echo -e "\n[ERROR] - The --configure-system-state flag must be passed when using --use-custom-sys-state"
+        exit 1
+    fi
 
 }
 
@@ -203,6 +226,155 @@ function resolve_arm_pmu_access() {
 }
 
 #-------------------------------------------------------------------------------------------------------------------------------
+function trap_handler() {
+    # Function for handling the traps set for EXIT, INT, and TERM signals. The function takes a single argument which indicates 
+    # the type of trap that was triggered (exit or interrupt). The function ensures that the system state is restored to its 
+    # original configuration when the script exits, whether this is due to normal completion or an interrupt signal.
+
+    # Preserve the script's exit status so trap cleanup does not hide command failures
+    local prior_exit_status=$?
+
+    # Store the passed trap handler flag
+    local trap_handler_flag="$1"
+    local cleanup_status=0
+
+    # Prevent duplicate cleanup when INT/TERM is followed by EXIT
+    if [ "$trap_cleanup_done" -eq 1 ]; then
+        if [ "$trap_handler_flag" == "interrupt" ]; then
+            exit 130
+        fi
+        return 0
+    fi
+    trap_cleanup_done=1
+
+    # Disable traps during cleanup to avoid recursive trap execution
+    trap - EXIT INT TERM
+
+    # Restore the system state to its original setting
+    sys_state_configure "test_end"
+    cleanup_status=$?
+
+    # If the handler flag is an INT or TERM, force exit of the script is needed
+    if [ "$trap_handler_flag" == "interrupt" ]; then
+        exit 130
+    fi
+
+    if [ "$prior_exit_status" -eq 0 ] && [ "$cleanup_status" -ne 0 ]; then
+        exit "$cleanup_status"
+    fi
+
+    return "$prior_exit_status"
+    
+}
+
+#-------------------------------------------------------------------------------------------------------------------------------
+function sys_state_configure() {
+    # Function for configuring the system state for the computational performance test. The function will call the system state configurer
+    # utility script with the relevant flags based on the stage of the test (start or end) and the global configuration flag for the 
+    # system state. Depending on whether the user has chosen to use the default state or custom state, the utility script will be called 
+    # with the relevant flags. A trap is set to call this function with the "test_end" argument to restore the system state back to 
+    # its original configuration.
+
+    # Store the passed argument in a local variable
+    local config_stage="$1"
+    local restore_status=0
+    local state_file="/tmp/.orig_cpu_governor"
+    local state_out=""
+    local exit_status=0
+
+    # Determine which configuration actions to take based on the passed argument
+    if [[ "$config_stage" == "test_start" ]]; then
+
+        # Check that there is no saved governor state from another test before installing the traps
+        if [[ -e "$state_file" || -L "$state_file" ]]; then
+            echo "[ERROR] - A saved CPU governor setting already exists at $state_file." >&2
+            exit 1
+        fi
+
+        # Set traps before state changes so cleanup runs even if configuration exits early
+        trap 'trap_handler "exit"' EXIT
+        trap 'trap_handler "interrupt"' INT TERM
+
+        # Set the system state and capture the target CPU core whilst displaying the util script's prompts and messages
+        state_out="$(set -o pipefail; "$util_scripts/system_state_configurer.sh" "$sys_state_configure_flag" | tee >(cat >&2))"
+        exit_status=$?
+
+        # Check that there were no errors with setting the system state
+        if [ $exit_status -ne 0 ]; then
+
+            # Output the error message to the user
+            echo -e "[ERROR] - Failed to set system state for the test, please check the output above."
+
+            # Ask the user if they wish to continue with the test despite the failure to set the system state
+            get_user_yes_no "Do you wish to continue with the test despite the failure to set the system state?"
+
+            # Determine whether to continue or exit based on the user's response
+            if [ "$user_y_n_response" -eq 1 ]; then
+
+                # Restore the governor before continuing if the utility left a saved setting after the failure
+                if [ -f "$state_file" ]; then
+                    sys_state_configure "test_end" || exit 1
+                fi
+
+                # Output the warning and force the CPU core to be 0
+                echo -e "Continuing with the test, but results may be inaccurate due to incorrect system state configuration.\n"
+                TARGET_CPU_CORE=0
+                sys_state_set_ok=0
+                return 0
+
+            else
+
+                # Output the message to the user and exit the script
+                echo -e "Exiting the test, please resolve the system state configuration issue and try again."
+                exit 1
+
+            fi
+            
+        fi
+
+        # Extract the TARGET_CPU_CORE value from the output
+        TARGET_CPU_CORE=$(echo "$state_out" | awk -F'=' '/^TARGET_CPU_CORE=/{print $2; exit}')
+
+        # Ensure that the TARGET_CPU_CORE value is a valid integer before using it in the speed tests
+        if ! [[ "$TARGET_CPU_CORE" =~ ^[0-9]+$ ]]; then
+            echo "[ERROR] - Failed to parse TARGET_CPU_CORE from system_state_configurer output." >&2
+            echo "[DEBUG] - Raw output: $state_out" >&2
+            exit 1
+        fi
+
+        # Set the sys_state_set_ok flag to indicate that the system state has been set successfully
+        sys_state_set_ok=1
+    
+    elif [[ "$config_stage" == "test_end" ]]; then
+
+        # Skip restore if configuration failed and the utility did not leave a saved governor setting to restore
+        if [ "$sys_state_set_ok" -eq 0 ] && [ ! -f "$state_file" ]; then
+            echo -e "\n"
+            return 0
+        fi
+
+        # Restore the CPU frequency scaling governor to the original setting
+        "$util_scripts/system_state_configurer.sh" --restore
+        restore_status=$?
+
+        # Check if the restore was successful, if not output an error message and return a non-zero exit status
+        if [ $restore_status -ne 0 ]; then
+            echo "[ERROR] - Failed to restore system state." >&2
+            return 1
+        fi
+
+        # Reset the sys_state_set_ok flag to indicate that the system state has been restored
+        sys_state_set_ok=0
+        
+    else
+        echo -e "[ERROR] - Invalid argument passed to sys_state_configure function, please check the code and try again."
+        exit 1
+        
+    fi
+
+}
+
+#-------------------------------------------------------------------------------------------------------------------------------
 function setup_base_env() {
     # Function for setting up the global environment variables for the test suite. This includes determining the project's root 
     # directory, configuring paths for libraries, test data, and temporary files, and verifying system architecture and dependencies.
@@ -238,6 +410,7 @@ function setup_base_env() {
     tmp_dir="$root_dir/tmp"
     test_data_dir="$root_dir/test_data"
     test_scripts_path="$root_dir/scripts/test_scripts"
+    util_scripts="$root_dir/scripts/utility_scripts"
     parsing_scripts="$root_dir/scripts/parsing_scripts"
 
     # Declare the internal test script path variables
@@ -340,7 +513,7 @@ function handle_machine_id_clash() {
             1)
                 # Remove old results and create new directories
                 echo -e "\nReplacing old results\n"
-                rm -rf $machine_results_path
+                rm -rf "$machine_results_path"
                 mkdir -p "$machine_speed_results" "$kem_mem_results" "$sig_mem_results"
 
                 break
@@ -543,6 +716,22 @@ function setup_test_suite() {
 }
 
 #-------------------------------------------------------------------------------------------------------------------------------
+function check_test_exit_status() {
+    # Helper function for checking the exit status of the performance testing binaries
+
+    # Store the passed exit code and test type
+    local exit_code="$1"
+    local test_type="$2"
+
+    # If the testing failed, output error and exit script
+    if [ "$exit_code" -ne 0 ]; then
+        echo -e "\n[ERROR] - The $test_type performance testing failed"
+        exit 1
+    fi
+
+}
+
+#-------------------------------------------------------------------------------------------------------------------------------
 function speed_tests() {
     # Function for performing the PQC CPU speed benchmarking tests via Liboqs. This includes running the KEM and digital 
     # signature speed tests for the specified number of runs and storing the results in the appropriate results directories.
@@ -552,16 +741,26 @@ function speed_tests() {
     echo "Performing PQC CPU Speed Tests"
     echo -e "##############################\n"
 
+    # Apply the selected CPU core to the Liboqs speed binaries when system state configuration is enabled
+    local cpu_affinity=()
+    if [ "$configure_sys_state" -eq 1 ]; then
+        cpu_affinity=(taskset -c "$TARGET_CPU_CORE")
+    fi
+
     # Perform the Liboqs CPU performance testing for the specified number of runs
     for run_num in $(seq 1 $number_of_runs); do 
 
-        # Execute KEM CPU performance benchmarking
+        # Execute the KEM CPU performance benchmarking based on system state configuration
         echo -e "Performing PQC KEM speed test run number - $run_num\n"
-        "$kem_speed_bin" > "$machine_speed_results/test_kem_speed_$run_num.csv"
+        "${cpu_affinity[@]}" "$kem_speed_bin" > "$machine_speed_results/test_kem_speed_$run_num.csv"
+        exit_status=$?
+        check_test_exit_status $exit_status "KEM Speed"
 
         # Execute digital signature CPU performance benchmarking
         echo -e "Performing PQC digital signature speed test run number - $run_num\n"
-        "$sig_speed_bin" > "$machine_speed_results/test_sig_speed_$run_num.csv"
+        "${cpu_affinity[@]}" "$sig_speed_bin" > "$machine_speed_results/test_sig_speed_$run_num.csv"
+        exit_status=$?
+        check_test_exit_status $exit_status "SIG Speed"
 
     done
 
@@ -605,7 +804,15 @@ function mem_tests() {
                 # Run the memory test with the Valgrind memory profiler and output the memory metrics
                 filename="$kem_mem_results/${kem_alg}_${operation}_${run_count}.txt"
                 valgrind --tool=massif --stacks=yes --massif-out-file="$mem_tmp_dir/massif.out" "$kem_mem_bin" "$kem_alg" "$operation"
-                ms_print "$mem_tmp_dir/massif.out" > $filename
+                exit_status=$?
+                check_test_exit_status $exit_status "KEM Memory"
+
+                # Convert the Valgrind massif output to a human-readable format and save it to the results file
+                ms_print "$mem_tmp_dir/massif.out" > "$filename"
+                exit_status=$?
+                check_test_exit_status $exit_status "KEM Memory Massif Conversion"
+
+                # Remove the temporary Valgrind massif output file to clean up before the next test
                 rm -f "$mem_tmp_dir/massif.out"
                 echo -e "\n"
   
@@ -632,7 +839,15 @@ function mem_tests() {
                 # Run the memory test with the Valgrind memory profiler and output the memory metrics
                 filename="$sig_mem_results/${sig_alg}_${operation}_${run_count}.txt"
                 valgrind --tool=massif --stacks=yes --massif-out-file="$mem_tmp_dir/massif.out" "$sig_mem_bin" "$sig_alg" "$operation"
-                ms_print "$mem_tmp_dir/massif.out" > $filename
+                exit_status=$?
+                check_test_exit_status $exit_status "SIG Memory"
+
+                # Convert the Valgrind massif output to a human-readable format and save it to the results file
+                ms_print "$mem_tmp_dir/massif.out" > "$filename"
+                exit_status=$?
+                check_test_exit_status $exit_status "SIG Memory Massif Conversion"
+
+                # Remove the temporary Valgrind massif output file to clean up before the next test
                 rm -f "$mem_tmp_dir/massif.out"
                 echo -e "\n"
 
@@ -719,6 +934,13 @@ function main() {
     parse_results=1
     replace_old_results=0
 
+    # Set the global flags for configuring system state
+    configure_sys_state=0
+    use_custom_sys_state=0
+    sys_state_configure_flag="--set-default"
+    sys_state_set_ok=0
+    trap_cleanup_done=0
+
     # Parse the command line arguments passed to the script, if any
     if [[ $# -gt 0 ]]; then
         parse_args "$@"
@@ -727,6 +949,11 @@ function main() {
     # Setup the base environment and testing suite setup
     setup_base_env
     setup_test_suite
+
+    # Configure the system state if the user has chosen to do so before starting the performance tests
+    if [ "$configure_sys_state" -eq 1 ]; then
+        sys_state_configure "test_start"
+    fi
 
     # Perform the Liboqs speed and memory performance tests
     speed_tests
