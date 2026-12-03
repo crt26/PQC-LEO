@@ -1602,6 +1602,22 @@ function run_tests() {
     
     done
 
+    # Check if the client script is being activated with energy testing on the loopback interface (TODO update docs to mention this)
+    if [[ "$machine_type" == "Client" && "$enable_energy_testing" -eq 1 && "$machine_ip" == 127.* ]]; then
+
+        # Warn the user that energy results will not be fully accurate and ask whether they wish to continue
+        echo "[WARNING] - The TLS client and server are running on the same host. Energy readings will include both workloads."
+        get_user_yes_no "Do you wish to proceed with testing?"
+
+        # Determine the next action based on the user response
+        if [ "$user_y_n_response" -eq 0 ]; then
+            echo "Exiting testing, please close the server instance as well."
+            sleep 2
+            exit 0
+        fi
+
+    fi
+
     # Output the reminder to move keys before starting the test (will automate in future)
     echo -e "\n!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!"
     echo -e "Please ensure that you have generated and transferred keys before starting the test"
