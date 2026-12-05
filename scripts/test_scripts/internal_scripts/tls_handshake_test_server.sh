@@ -253,7 +253,7 @@ function check_control_port() {
 
 #-------------------------------------------------------------------------------------------------------------------------------
 function stop_server() {
-    # Helper function for stopping the active OpenSSL server and waiting for it to exit. This will be called when the test script 
+    # Helper function for stopping the active OpenSSL server and waiting for it to exit. This will be called when the test script
     # is exiting or when a client abort signal is received.
 
     # Check if the server PID is set and if so, kill the process and wait for it to exit

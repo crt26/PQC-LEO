@@ -231,8 +231,8 @@ function resolve_arm_pmu_access() {
 
 #-------------------------------------------------------------------------------------------------------------------------------
 function trap_handler() {
-    # Function for handling the traps set for EXIT, INT, and TERM signals. The function takes a single argument which indicates 
-    # the type of trap that was triggered (exit or interrupt). The function ensures that the system state is restored to its 
+    # Function for handling the traps set for EXIT, INT, and TERM signals. The function takes a single argument which indicates
+    # the type of trap that was triggered (exit or interrupt). The function ensures that the system state is restored to its
     # original configuration when the script exits, whether this is due to normal completion or an interrupt signal.
 
     # Preserve the script's exit status so trap cleanup does not hide command failures
@@ -268,15 +268,15 @@ function trap_handler() {
     fi
 
     return "$prior_exit_status"
-    
+
 }
 
 #-------------------------------------------------------------------------------------------------------------------------------
 function sys_state_configure() {
     # Function for configuring the system state for the computational performance test. The function will call the system state configurer
-    # utility script with the relevant flags based on the stage of the test (start or end) and the global configuration flag for the 
-    # system state. Depending on whether the user has chosen to use the default state or custom state, the utility script will be called 
-    # with the relevant flags. A trap is set to call this function with the "test_end" argument to restore the system state back to 
+    # utility script with the relevant flags based on the stage of the test (start or end) and the global configuration flag for the
+    # system state. Depending on whether the user has chosen to use the default state or custom state, the utility script will be called
+    # with the relevant flags. A trap is set to call this function with the "test_end" argument to restore the system state back to
     # its original configuration.
 
     # Store the passed argument in a local variable
@@ -335,7 +335,7 @@ function sys_state_configure() {
                 exit 1
 
             fi
-            
+
         fi
 
         # Extract the TARGET_CPU_CORE value from the output
@@ -368,11 +368,11 @@ function sys_state_configure() {
 
         # Clear the CPU governor backup owner after restoration
         CPU_GOVERNOR_BACKUP_OWNER=""
-        
+
     else
         echo -e "[ERROR] - Invalid argument passed to sys_state_configure function, please check the code and try again."
         exit 1
-        
+
     fi
 
 }

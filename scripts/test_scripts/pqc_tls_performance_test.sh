@@ -1506,7 +1506,7 @@ function check_target_cpu_core_availability() {
 
     # Determine if there is already an existing target CPU indicator file for this machine type
     if [ -f "$machine_core_target_file" ]; then
-        
+
         # Output a warning and remove the target file before proceeding
         echo "[WARNING] - A pre-existing target core indicator is present for this machine type, removing before proceeding"
         sleep 2
