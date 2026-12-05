@@ -323,11 +323,10 @@ function sys_state_configure() {
                     sys_state_configure "test_end" || exit 1
                 fi
 
-                # Output the warning and force the CPU core to be 0
+                # Output the warning and select an available CPU core using the default settings
                 echo -e "Continuing with the test, but results may be inaccurate due to incorrect system state configuration.\n"
-                TARGET_CPU_CORE=0
                 CPU_GOVERNOR_BACKUP_OWNER=""
-                return 0
+                state_out=$("$util_scripts/system_state_configurer.sh" --set-default --core-only) || exit 1
 
             else
 

@@ -423,6 +423,12 @@ function pqc_tests() {
                     key_file="$hybrid_cert_dir/""${sig/:/_}""_server.key"
                 fi
 
+                # Check that the TLS server port is available before starting OpenSSL
+                if netstat -tln | grep ":$S_SERVER_PORT[[:space:]]" > /dev/null; then
+                    echo "[ERROR] - TLS server port $S_SERVER_PORT is already in use." >&2
+                    exit 1
+                fi
+
                 # Start the OpenSSL s_server process
                 "${cpu_affinity[@]}" "$openssl_cmd" \
                     s_server \
@@ -520,6 +526,12 @@ function classic_tests() {
                     # Ensure that the classic certificate and key files exist before starting the server
                     if [[ ! -f "$classic_cert_file" || ! -f "$classic_key_file" ]]; then
                         echo "[ERROR] - Missing classic certificate or key for signature algorithm: $classic_sig"
+                        exit 1
+                    fi
+
+                    # Check that the TLS server port is available before starting OpenSSL
+                    if netstat -tln | grep ":$S_SERVER_PORT[[:space:]]" > /dev/null; then
+                        echo "[ERROR] - TLS server port $S_SERVER_PORT is already in use." >&2
                         exit 1
                     fi
 

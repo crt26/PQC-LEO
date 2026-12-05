@@ -1382,11 +1382,9 @@ function sys_state_configure() {
                 # Restore the governor before continuing if the utility left a saved setting after the failure
                 sys_state_configure "test_end" || exit 1
 
-                # Output the warning and force the CPU core to be 0
+                # Output the warning and select an available CPU core using the default settings
                 echo -e "Continuing with the test, but results may be inaccurate due to incorrect system state configuration.\n"
-                TARGET_CPU_CORE=0
-                export TARGET_CPU_CORE
-                return 0
+                state_out=$("$util_scripts/system_state_configurer.sh" --set-default --core-only) || exit 1
 
             else
 
