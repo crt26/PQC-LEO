@@ -1481,7 +1481,7 @@ function trap_handler() {
     fi
 
     if [ "$prior_exit_status" -eq 0 ] && [ "$cleanup_status" -ne 0 ]; then
-        return "$cleanup_status"
+        exit "$cleanup_status"
     fi
 
     return "$prior_exit_status"
