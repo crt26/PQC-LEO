@@ -71,8 +71,9 @@ function setup_test_env() {
         openssl_lib_path="$openssl_path/lib"
     fi
 
-    # Export the OpenSSL library filepath
+    # Export the OpenSSL library filepath and set the global command variable
     export LD_LIBRARY_PATH="$openssl_lib_path:$LD_LIBRARY_PATH"
+    openssl_cmd="$openssl_path/bin/openssl"
 
     # Set the alg-list txt filepaths
     kem_alg_file="$test_data_dir/alg_lists/tls_speed_kem_algs.txt"
@@ -135,6 +136,28 @@ function setup_test_env() {
     fi
     mkdir -p $HYBRID_SPEED
 
+    # Ensure that the configure system state flag has been set in the environment and contains a value
+    if [ -n "$SYSTEM_STATE_CONFIGURED" ]; then
+
+        # Check that the if the system state has been configured, that a target CPU core value has been set
+        if [ "$SYSTEM_STATE_CONFIGURED" -eq 1 ] && [ -z "$TARGET_CPU_CORE" ]; then
+            echo "[ERROR] - The system state has been configured, but the target CPU core env variable has not been set."
+            exit 1
+        fi
+
+    else
+
+        # Output the error message that the system state configured env variable has not been set and exit the script
+        echo "[ERROR] - The system state configured environment variable has not been set, a wider issue with the benchmarking controller is present"
+        exit 1
+
+    fi
+
+    # Define the global CPU affinity command based on if the system state has been configured
+    if [ "$SYSTEM_STATE_CONFIGURED" -eq 1 ]; then
+        cpu_affinity=(taskset -c "$TARGET_CPU_CORE")
+    fi
+
 }
 
 #-------------------------------------------------------------------------------------------------------------------------------
@@ -189,7 +212,8 @@ function tls_speed_test() {
             output_file="${output_files[$test_index]}_$run_num.txt"
 
             # Perform the OpenSSL speed test with the current test parameters
-            "$openssl_path/bin/openssl" speed \
+            "${cpu_affinity[@]}" "$openssl_cmd" \
+                speed \
                 -seconds "$SPEED_TIME_NUM" \
                 -provider-path "$provider_path" \
                 -provider default \

@@ -18,6 +18,7 @@
 # Define the global variables
 configure_type=""
 configure_value_type=""
+core_only=0
 
 # Define the default values for the system states
 cpu_governor_mode="performance"
@@ -32,10 +33,11 @@ function output_help() {
     # Output the supported options and their usage to the user
     echo "Usage: system_state_configurer.sh [options]"
     echo "Options:"
-    echo "--set-custom   Set custom CPU governor and CPU core values. Fan settings are prompted for but not yet applied."
-    echo "--set-default  Set the system state to the default configuration optimised for testing."
-    echo "--restore      Restore the saved CPU governor setting."
-    echo "--help         Display the help message."
+    echo "--set-custom      Set custom CPU governor and CPU core values. Fan settings are prompted for but not yet applied."
+    echo "--set-default     Set the system state to the default configuration optimised for testing."
+    echo "--core-only       Select only the CPU core (requires --set-default or --set-custom)."
+    echo "--restore         Restore the saved CPU governor setting."
+    echo "--help            Display the help message."
 
 }
 
@@ -84,6 +86,13 @@ function parse_args() {
                 ;;
 
 
+            --core-only)
+
+                # Set the flag to select the CPU core only
+                core_only=1
+                shift
+                ;;
+
             --restore)
 
                 # Ensure that configure type is not already set
@@ -113,21 +122,92 @@ function parse_args() {
 
 #-------------------------------------------------------------------------------------------------------------------------------
 function cpu_core_detector() {
-    # Function for determining which CPU core to run the tests on. By default, it will select the second core if more than one is 
-    # available to avoid running tests on the core more likely to be used by system processes.
+    # Function for selecting the first allowed CPU core for the tests, preferring a core other than CPU 0 when available.
 
     # TO-DO improve to automatically determine the best CPU core to use based on the system topology
 
-    # Store the number of available CPU Cores
-    local n
-    n=$(nproc)
+    # Read the allowed CPU list. A range starting at CPU 0 always includes CPU 1.
+    target_cpu_core=$(awk '
+        $1 == "Cpus_allowed_list:" {
+            split($2, cpu_cores, /[,-]/)
+            core = cpu_cores[1]
+            if ($2 ~ /^0-/) {
+                core = 1
+            } else if (core == 0 && cpu_cores[2] != "") {
+                core = cpu_cores[2]
+            }
+            print core
+            exit
+        }
+    ' "/proc/$$/status")
 
-    # Utilise the second core for testing if more than one is available to avoid running tests on core more used by system processes
-    if [[ "$n" -le 1 ]]; then
-        target_cpu_core="0"
-    else
-        target_cpu_core="1"
+    # Ensure that an allowed core was found before proceeding
+    if [ -z "$target_cpu_core" ]; then
+        echo "[ERROR] - Unable to determine an available CPU core for the tests." >&2
+        return 1
     fi
+
+}
+
+#-------------------------------------------------------------------------------------------------------------------------------
+function get_custom_cpu_core() {
+    # Helper function for prompting the user to select a CPU core for the tests and validating the selection against the
+    # CPU cores available to the current process.
+
+    # Declare the local variables for storing the available CPU cores and the user's selection
+    local available_cpu_core_list
+    local cpu_core_ranges=()
+    local cpu_core_range
+    local first_available_core
+    local last_available_core
+    local user_cpu_core_choice
+
+    # Get the list of CPU cores available to the current process
+    available_cpu_core_list=$(awk '$1 == "Cpus_allowed_list:" { print $2; exit }' "/proc/$$/status")
+
+    # Ensure that the available CPU core list is not empty before proceeding
+    if [ -z "$available_cpu_core_list" ]; then
+        echo "[ERROR] - Unable to determine the available CPU cores for the tests." >&2
+        exit 1
+    fi
+
+    # Split the available CPU core list into individual cores and ranges
+    IFS=',' read -r -a cpu_core_ranges <<< "$available_cpu_core_list"
+
+    # Prompt the user for a CPU core to run the tests on until a valid value is selected
+    while true; do
+
+        # Prompt the user for their response and read it in
+        if ! read -p "Please enter the CPU core number to run the tests on ($available_cpu_core_list): " user_cpu_core_choice && [ -z "$user_cpu_core_choice" ]; then
+            echo "[ERROR] - Unable to read the target CPU core." >&2
+            exit 1
+        fi
+
+        # Ensure that the entered value is a valid integer
+        if ! [[ "$user_cpu_core_choice" =~ ^[0-9]+$ ]]; then
+            echo "[WARNING] - Invalid input, please enter a valid integer for the CPU core number."
+            continue
+        fi
+
+        # Loop through each available CPU core or range
+        for cpu_core_range in "${cpu_core_ranges[@]}"; do
+
+            # Set the first and last CPU core numbers, using the same number for an individual core
+            first_available_core="${cpu_core_range%-*}"
+            last_available_core="${cpu_core_range#*-}"
+
+            # Store the target CPU core if the user's selection is within the current range
+            if [ "$user_cpu_core_choice" -ge "$first_available_core" ] && [ "$user_cpu_core_choice" -le "$last_available_core" ]; then
+                target_cpu_core="$user_cpu_core_choice"
+                return 0
+            fi
+
+        done
+
+        # Output a warning and prompt the user again if the selected CPU core is unavailable
+        echo "[WARNING] - Invalid CPU core number entered, please select a core from $available_cpu_core_list."
+
+    done
 
 }
 
@@ -155,8 +235,11 @@ function get_custom_state_values() {
             ((option_number++))
         done
 
-        # Prompt the user for their selection
-        read -p "Enter the CPU governor mode (1-${#valid_governors[@]}): " cpu_governor_choice
+        # Prompt to select the desired CPU governor mode and read the user's selection
+        if ! read -p "Enter the CPU governor mode (1-${#valid_governors[@]}): " cpu_governor_choice && [ -z "$cpu_governor_choice" ]; then
+            echo "[ERROR] - Unable to read the CPU governor mode." >&2
+            exit 1
+        fi
 
         # Validate the user's selection and set the cpu_governor_mode variable accordingly
         if [[ "$cpu_governor_choice" -ge 1 && "$cpu_governor_choice" -le ${#valid_governors[@]} ]]; then
@@ -168,40 +251,22 @@ function get_custom_state_values() {
     
     done
 
-    # Determine the number of cores available on the system, including virtual threads
-    local core_count=$(nproc)
-    echo "The system has a total of $core_count CPU cores (including virtual threads)."
-
-    # Prompt the user for a CPU core to run the tests on until a valid value is selected
-    while true; do
-
-        # Prompt the user to enter a CPU core number to run the tests
-        read -p "Please enter the CPU core number to run the tests on (0-$(($core_count - 1))): " cpu_core_choice
-
-        # Ensure that the entered value is a valid integer 
-        if ! [[ "$cpu_core_choice" =~ ^[0-9]+$ ]]; then
-            echo "[WARNING] - Invalid input, please enter a valid integer for the CPU core number."
-            continue
-        fi
-
-        # Ensure that the entered core number is within the valid range of available cores on the system
-        if [[ "$cpu_core_choice" -ge 0 && "$cpu_core_choice" -lt "$core_count" ]]; then
-            target_cpu_core="$cpu_core_choice"
-            break
-        else
-            echo "[WARNING] - Invalid CPU core number entered, please enter a valid integer between 0 and $(($core_count - 1))"
-        fi
-
-    done
+    # Prompt the user to select the CPU core for the tests
+    get_custom_cpu_core
 
     # Prompt the user for the desired fan configuration until a valid setting is set
     while true; do
 
-        # Prompt the user for the desired fan mode
+        # Output the available fan speed targets to the user
         echo "Available fan speed targets:"
         echo "1) Max Speed"
         echo "2) Off"
-        read -p "Please select the desired fan speed target (1-2): " user_fan_target
+
+        # Prompt the user to select the desired fan speed target and read the user's selection
+        if ! read -p "Please select the desired fan speed target (1-2): " user_fan_target && [ -z "$user_fan_target" ]; then
+            echo "[ERROR] - Unable to read the desired fan speed target." >&2
+            exit 1
+        fi
 
         # Ensure that the entered value is a valid integer
         if ! [[ "$user_fan_target" =~ ^[1-2]$ ]]; then
@@ -240,15 +305,20 @@ function get_custom_state_values() {
 function set_cpu_freq() {
     # Function for configuring the CPU frequency scaling governor for the testing machine. The function takes in an argument to 
     # either set the governor to performance mode or restore it to the original setting. When setting to performance mode, 
-    # the function saves the original governor setting to a temp file for later restoration.
+    # the function saves each CPU's original governor setting to a temp directory for later restoration.
 
     # Store the passed argument in a local variable and define the SUDO variable based on the current user's permissions
     local action="$1"
     local SUDO=""
     [[ $EUID -ne 0 ]] && SUDO="sudo"
 
-    # Use a temporary file to preserve the current governor before changing it so it can be restored later
-    local STATE_FILE="/tmp/.orig_cpu_governor"
+    # Set the path used to save the original CPU governor settings
+    local cpu_governor_backup_path="/tmp/.orig_cpu_governor"
+
+    # Declare the variables used to locate each CPU governor file
+    local cpu
+    local cpu_name
+    local cpu_governor_file
 
     # Validate the requested governor mode when setting a new value
     local requested_governor="$cpu_governor_mode"
@@ -258,11 +328,7 @@ function set_cpu_freq() {
 
         cpu_governor_set)
 
-            # Store the current CPU governor setting once so the original state can be restored later
-            if [[ ! -f "$STATE_FILE" ]]; then
-                cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor > "$STATE_FILE"
-            fi
-
+            # Ensure that a CPU governor mode was provided before saving the original settings
             if [[ -z "$requested_governor" ]]; then
                 echo "[ERROR] - No CPU governor mode was provided."
                 exit 1
@@ -275,12 +341,71 @@ function set_cpu_freq() {
                 return 1
             fi
 
-            # Set the CPU frequency scaling governor to the requested mode for all CPUs
+            # Save the original governor for each CPU if there is no existing backup
+            if [[ ! -e "$cpu_governor_backup_path" ]]; then
+
+                # Create a temporary directory to store the CPU governor settings
+                local temp_backup_dir
+                if ! temp_backup_dir=$(mktemp -d "${cpu_governor_backup_path}.XXXXXX"); then
+                    echo "[ERROR] - Failed to create the CPU governor backup directory." >&2
+                    exit 1
+                fi
+
+                # Loop through the CPUs and save the current governor for each CPU that has a governor file
+                for cpu in /sys/devices/system/cpu/cpu[0-9]*; do
+
+                    # Skip CPUs that do not have a governor file
+                    cpu_governor_file="$cpu/cpufreq/scaling_governor"
+                    if [[ ! -f "$cpu_governor_file" ]]; then
+                        continue
+                    fi
+
+                    # Use the CPU directory name as the filename for its saved governor
+                    cpu_name=$(basename "$cpu")
+
+                    # Save the original governor and discard the incomplete backup if the write fails
+                    if ! cat "$cpu_governor_file" > "$temp_backup_dir/$cpu_name"; then
+                        echo "[ERROR] - Failed to save the original CPU governor setting for $cpu_name." >&2
+                        rm -rf -- "$temp_backup_dir"
+                        exit 1
+                    fi
+
+                done
+
+                # Save the run ID so the test script can identify its own backup during cleanup
+                if [[ -n "$CPU_GOVERNOR_BACKUP_OWNER" ]] && ! printf '%s\n' "$CPU_GOVERNOR_BACKUP_OWNER" > "$temp_backup_dir/owner"; then
+                    echo "[ERROR] - Failed to save the CPU governor backup owner." >&2
+                    rm -rf -- "$temp_backup_dir"
+                    exit 1
+                fi
+
+                # Move the completed backup into place before setting the new governor
+                if ! mv -T "$temp_backup_dir" "$cpu_governor_backup_path"; then
+                    echo "[ERROR] - Failed to save the original CPU governor settings." >&2
+                    rm -rf -- "$temp_backup_dir"
+                    exit 1
+                fi
+
+            fi
+
+            # Output the requested CPU governor mode before applying it
             echo "Setting CPU governor to $requested_governor..."
+
+            # Loop through the CPUs that have a governor file
             for cpu in /sys/devices/system/cpu/cpu[0-9]*; do
-                echo "$requested_governor" | $SUDO tee "$cpu/cpufreq/scaling_governor" > /dev/null || cpu_gov_set_fail=1
+
+                # Skip CPUs that do not have a governor file
+                cpu_governor_file="$cpu/cpufreq/scaling_governor"
+                if [[ ! -f "$cpu_governor_file" ]]; then
+                    continue
+                fi
+
+                # Set the CPU governor and record any failures so restoration can be attempted
+                echo "$requested_governor" | $SUDO tee "$cpu_governor_file" > /dev/null || cpu_gov_set_fail=1
+
             done
 
+            # Return an error if any CPU governor could not be set
             if [[ "$cpu_gov_set_fail" -ne 0 ]]; then
                 echo "[ERROR] - Failed to set one or more CPU governor values."
                 return 1
@@ -289,33 +414,71 @@ function set_cpu_freq() {
 
         cpu_governor_restore)
 
-            # Restore the original CPU governor setting
-            if [[ -f "$STATE_FILE" ]]; then
-                local restore_fail=0
+            # Skip restoration if the test script did not create the saved governor backup
+            if [[ -n "$CPU_GOVERNOR_BACKUP_OWNER" ]] && ! grep -Fxq -- "$CPU_GOVERNOR_BACKUP_OWNER" "$cpu_governor_backup_path/owner" 2>/dev/null; then
+                return 0
+            fi
 
-                # Read in the original governor setting from the state file
+            # Declare the flag for failed restoration and the path to each CPU's saved governor
+            local restore_fail=0
+            local cpu_governor_backup_file
+
+            # Check for a backup directory containing the original CPU governor settings
+            if [[ -d "$cpu_governor_backup_path" ]]; then
+
+                echo -e "\nRestoring the original CPU governor settings..."
+
+                # Loop through the saved governor files and restore the corresponding CPUs
+                for cpu_governor_backup_file in "$cpu_governor_backup_path"/cpu[0-9]*; do
+
+                    # Find the CPU governor file using the CPU name stored in the backup filename
+                    cpu_name=$(basename "$cpu_governor_backup_file")
+                    cpu_governor_file="/sys/devices/system/cpu/$cpu_name/cpufreq/scaling_governor"
+
+                    # Record the failure and continue restoring the other CPU governors
+                    if ! $SUDO tee "$cpu_governor_file" < "$cpu_governor_backup_file" > /dev/null; then
+                        restore_fail=1
+                    fi
+
+                done
+
+            elif [[ -f "$cpu_governor_backup_path" ]]; then
+
+                # Read in the original governor setting from an older backup file that contains one setting for all CPUs
                 local orig
-                orig=$(cat "$STATE_FILE")
+                orig=$(cat "$cpu_governor_backup_path")
 
                 # Restore the CPU governor to the original setting for all CPUs
                 echo -e "\nRestoring CPU governor to $orig..."
                 for cpu in /sys/devices/system/cpu/cpu[0-9]*; do
-                    echo "$orig" | $SUDO tee "$cpu/cpufreq/scaling_governor" > /dev/null || restore_fail=1
+
+                    # Skip CPUs that do not have a governor file
+                    cpu_governor_file="$cpu/cpufreq/scaling_governor"
+                    if [[ ! -f "$cpu_governor_file" ]]; then
+                        continue
+                    fi
+
+                    # Apply the saved governor to this CPU and record any restore failure
+                    echo "$orig" | $SUDO tee "$cpu_governor_file" > /dev/null || restore_fail=1
+
                 done
 
-                if [[ "$restore_fail" -ne 0 ]]; then
-                    echo "[ERROR] - Failed to restore one or more CPU governor values."
-                    return 1
-                fi
-
-                # Remove the temp state file after restoration
-                rm -f "$STATE_FILE"
-
             else
+
+                # Report that there is no backup available to restore
                 echo "[ERROR] - No saved governor state found!"
                 return 1
 
             fi
+
+            # Keep the backup if any CPU governor could not be restored
+            if [[ "$restore_fail" -ne 0 ]]; then
+                echo "[ERROR] - Failed to restore one or more CPU governor values."
+                return 1
+            fi
+
+            # Remove the backup after restoration
+            rm -r -- "$cpu_governor_backup_path"
             ;;
 
         *)
@@ -348,19 +511,35 @@ function sys_state_modifier_entrypoint() {
         exit 1
     fi
 
-    # if the configure type is set and the value type is custom, get the custom values from the user
+    # Ensure that core-only selection is used with default or custom settings
+    if [[ "$core_only" -eq 1 && "$configure_type" != "set" ]]; then
+        echo "[ERROR] - The --core-only flag requires --set-default or --set-custom."
+        exit 1
+    fi
+
+    # Get the custom values from the user based on the configuration flags
     if [[ "$configure_type" == "set" && "$configure_value_type" == "custom" ]]; then
-        get_custom_state_values
+
+        # Determine whether to prompt the user for only the CPU core or for all custom values
+        if [[ "$core_only" -eq 1 ]]; then
+            get_custom_cpu_core
+        else
+            get_custom_state_values
+        fi
+
     fi
 
     # Run the system state modifications based on the detected configuration type and value type
     if [[ "$configure_type" == "set" ]]; then
 
-        # Call the relevant system state configuration functions in set mode
-        set_cpu_freq "cpu_governor_set"
-        
+        # Select the default CPU core before changing the CPU governor
         if [[ "$configure_value_type" == "default" ]]; then
-            cpu_core_detector
+            cpu_core_detector || exit 1
+        fi
+
+        # Configure the CPU governor when full system state configuration is requested
+        if [[ "$core_only" -eq 0 ]]; then
+            set_cpu_freq "cpu_governor_set"
         fi
 
         # If the any of the system state configuration functions failed, restore the original state for the function that did not fail if any

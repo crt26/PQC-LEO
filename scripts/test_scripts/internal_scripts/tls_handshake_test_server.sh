@@ -70,8 +70,9 @@ function setup_base_env() {
         openssl_lib_path="$openssl_path/lib"
     fi
 
-    # Export the OpenSSL library filepath
+    # Export the OpenSSL library filepath and set the global command variable
     export LD_LIBRARY_PATH="$openssl_lib_path:$LD_LIBRARY_PATH"
+    openssl_cmd="$openssl_path/bin/openssl"
 
     # Declare the current group var that will be passed to DEFAULT_GROUP env var when changing the test type
     current_group=""
@@ -89,6 +90,28 @@ function setup_base_env() {
     if [ -z "$CONTROL_SLEEP_TIME" ] && [ -z "$DISABLE_CONTROL_SLEEP" ]; then
         echo "[ERROR] - Control sleep time env variable not set. This likely indicates a broader issue with the TLS benchmarking controller script."
         exit 1
+    fi
+
+    # Ensure that the configure system state flag has been set in the environment and contains a value
+    if [ -n "$SYSTEM_STATE_CONFIGURED" ]; then
+
+        # Check that the if the system state has been configured, that a target CPU core value has been set
+        if [ "$SYSTEM_STATE_CONFIGURED" -eq 1 ] && [ -z "$TARGET_CPU_CORE" ]; then
+            echo "[ERROR] - The system state has been configured, but the target CPU core env variable has not been set."
+            exit 1
+        fi
+
+    else
+
+        # Output the error message that the system state configured env variable has not been set and exit the script
+        echo "[ERROR] - The system state configured environment variable has not been set, a wider issue with the benchmarking controller is present"
+        exit 1
+
+    fi
+
+    # Define the global CPU affinity command based on if the system state has been configured
+    if [ "$SYSTEM_STATE_CONFIGURED" -eq 1 ]; then
+        cpu_affinity=(taskset -c "$TARGET_CPU_CORE")
     fi
 
 }
@@ -229,6 +252,20 @@ function check_control_port() {
 }
 
 #-------------------------------------------------------------------------------------------------------------------------------
+function stop_server() {
+    # Helper function for stopping the active OpenSSL server and waiting for it to exit. This will be called when the test script
+    # is exiting or when a client abort signal is received.
+
+    # Check if the server PID is set and if so, kill the process and wait for it to exit
+    if [[ -n "$server_pid" ]]; then
+        kill "$server_pid" 2>/dev/null
+        wait "$server_pid" 2>/dev/null
+        server_pid=""
+    fi
+
+}
+
+#-------------------------------------------------------------------------------------------------------------------------------
 function check_client_abort() {
     # Function for handling an abort from the TLS client. It stops the active OpenSSL server if one was started
     # and exits the test script with an error.
@@ -241,8 +278,7 @@ function check_client_abort() {
 
         # Stop the OpenSSL server and wait for it to exit if it was started
         if [[ -n "$active_server_pid" ]]; then
-            kill "$active_server_pid" 2>/dev/null
-            wait "$active_server_pid" 2>/dev/null
+            stop_server
         fi
 
         # Report why the test script is exiting
@@ -387,8 +423,15 @@ function pqc_tests() {
                     key_file="$hybrid_cert_dir/""${sig/:/_}""_server.key"
                 fi
 
+                # Check that the TLS server port is available before starting OpenSSL
+                if netstat -tln | grep ":$S_SERVER_PORT[[:space:]]" > /dev/null; then
+                    echo "[ERROR] - TLS server port $S_SERVER_PORT is already in use." >&2
+                    exit 1
+                fi
+
                 # Start the OpenSSL s_server process
-                "$openssl_path/bin/openssl" s_server \
+                "${cpu_affinity[@]}" "$openssl_cmd" \
+                    s_server \
                     -cert  "$cert_file" \
                     -key   "$key_file"  \
                     -provider-path "$provider_path" \
@@ -400,9 +443,14 @@ function pqc_tests() {
                     -accept "$S_SERVER_PORT" &
                 server_pid=$!
 
-                # Check if the server has started before sending the ready signal to the client
-                until netstat -tuln | grep ":$S_SERVER_PORT" > /dev/null; do
-                    :
+                # Wait for the exact TCP port to be listening and ensure the server is still running
+                until netstat -tln | grep ":$S_SERVER_PORT[[:space:]]" > /dev/null &&
+                    kill -0 "$server_pid" 2>/dev/null; do
+                    if ! kill -0 "$server_pid" 2>/dev/null; then
+                        wait "$server_pid" 2>/dev/null
+                        echo "[ERROR] - OpenSSL s_server exited before listening on port $S_SERVER_PORT." >&2
+                        exit 1
+                    fi
                 done
 
                 # Send the ready signal to the client
@@ -415,14 +463,14 @@ function pqc_tests() {
                 if [ $signal_message == "complete" ]; then
 
                     # Successful completion of the test from the client
-                    kill $server_pid
+                    stop_server
                     break
 
                 elif [ $signal_message == "failed" ]; then
 
                     # Restart sig/kem combination if a failed signal is received from the client
                     echo "[ERROR] - 3000 failed attempts signal received from client, restarting sig/kem combination"
-                    kill $server_pid
+                    stop_server
                     sleep 2
                 
                 fi
@@ -481,8 +529,15 @@ function classic_tests() {
                         exit 1
                     fi
 
+                    # Check that the TLS server port is available before starting OpenSSL
+                    if netstat -tln | grep ":$S_SERVER_PORT[[:space:]]" > /dev/null; then
+                        echo "[ERROR] - TLS server port $S_SERVER_PORT is already in use." >&2
+                        exit 1
+                    fi
+
                     # Start the classic TLS test server using the current signature, group, and ciphersuite combination
-                    "$openssl_path/bin/openssl" s_server \
+                    "${cpu_affinity[@]}" "$openssl_cmd" \
+                        s_server \
                         -cert "$classic_cert_file" \
                         -key "$classic_key_file" \
                         -www \
@@ -492,9 +547,14 @@ function classic_tests() {
                         -accept "$S_SERVER_PORT" &
                     server_pid=$!
 
-                    # Check if the s_server has started before sending the ready signal to the client
-                    until netstat -tuln | grep ":$S_SERVER_PORT" > /dev/null; do
-                        :
+                    # Wait for the exact TCP port to be listening and ensure the server is still running
+                    until netstat -tln | grep ":$S_SERVER_PORT[[:space:]]" > /dev/null &&
+                        kill -0 "$server_pid" 2>/dev/null; do
+                        if ! kill -0 "$server_pid" 2>/dev/null; then
+                            wait "$server_pid" 2>/dev/null
+                            echo "[ERROR] - OpenSSL s_server exited before listening on port $S_SERVER_PORT." >&2
+                            exit 1
+                        fi
                     done
 
                     # Send the ready signal to the client and wait for the test status signal
@@ -507,14 +567,14 @@ function classic_tests() {
                     if [[ "$signal_message" == "complete" ]]; then
 
                         # Successful completion of the test from the client
-                        kill "$server_pid"
+                        stop_server
                         break
 
                     elif [[ "$signal_message" == "failed" ]]; then
 
                         # Restart the current combination if the failed signal is received from the client
                         echo "[ERROR] - 3000 failed attempts signal received from client, restarting signature/group/ciphersuite combination"
-                        kill "$server_pid"
+                        stop_server
                         sleep 2
 
                     fi
@@ -538,6 +598,12 @@ function tls_server_test_entrypoint() {
     # Setup the base environment for the test suite
     setup_base_env
     clear
+
+    # Stop the active OpenSSL server before returning to the test controller
+    server_pid=""
+    trap 'stop_server' EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
 
     # Check if custom ports have been used and if so, outputting a warning message
     if [ "$SERVER_CONTROL_PORT" != "25000" ] || [ "$CLIENT_CONTROL_PORT" != "25001" ] || [ "$S_SERVER_PORT" != "4433" ]; then
