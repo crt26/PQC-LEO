@@ -1611,7 +1611,11 @@ function run_tests() {
 
         # Prompt the user for their response and read it in
         echo -e "\n=== Configure TLS Test IP Parameters ===\n"
-        read -p "Please enter the $ip_request_string machine's IP address: " usr_ip_input
+        usr_ip_input=""
+        if ! read -p "Please enter the $ip_request_string machine's IP address: " usr_ip_input && [ -z "$usr_ip_input" ]; then
+            echo "[ERROR] - Unable to read the other machine's IP address. Exiting the test." >&2
+            exit 1
+        fi
 
         # Format the user IP input by removing trailing spaces
         ip_address=$(echo $usr_ip_input | tr -d ' ')
