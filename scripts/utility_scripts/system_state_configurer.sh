@@ -305,15 +305,20 @@ function get_custom_state_values() {
 function set_cpu_freq() {
     # Function for configuring the CPU frequency scaling governor for the testing machine. The function takes in an argument to 
     # either set the governor to performance mode or restore it to the original setting. When setting to performance mode, 
-    # the function saves the original governor setting to a temp file for later restoration.
+    # the function saves each CPU's original governor setting to a temp directory for later restoration.
 
     # Store the passed argument in a local variable and define the SUDO variable based on the current user's permissions
     local action="$1"
     local SUDO=""
     [[ $EUID -ne 0 ]] && SUDO="sudo"
 
-    # Use a temporary file to preserve the current governor before changing it so it can be restored later
-    local STATE_FILE="/tmp/.orig_cpu_governor"
+    # Set the path used to save the original CPU governor settings
+    local cpu_governor_backup_path="/tmp/.orig_cpu_governor"
+
+    # Declare the variables used to locate each CPU governor file
+    local cpu
+    local cpu_name
+    local cpu_governor_file
 
     # Validate the requested governor mode when setting a new value
     local requested_governor="$cpu_governor_mode"
@@ -323,11 +328,7 @@ function set_cpu_freq() {
 
         cpu_governor_set)
 
-            # Store the current CPU governor setting once so the original state can be restored later
-            if [[ ! -f "$STATE_FILE" ]]; then
-                cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor > "$STATE_FILE"
-            fi
-
+            # Ensure that a CPU governor mode was provided before saving the original settings
             if [[ -z "$requested_governor" ]]; then
                 echo "[ERROR] - No CPU governor mode was provided."
                 exit 1
@@ -340,12 +341,71 @@ function set_cpu_freq() {
                 return 1
             fi
 
-            # Set the CPU frequency scaling governor to the requested mode for all CPUs
+            # Save the original governor for each CPU if there is no existing backup
+            if [[ ! -e "$cpu_governor_backup_path" ]]; then
+
+                # Create a temporary directory to store the CPU governor settings
+                local temp_backup_dir
+                if ! temp_backup_dir=$(mktemp -d "${cpu_governor_backup_path}.XXXXXX"); then
+                    echo "[ERROR] - Failed to create the CPU governor backup directory." >&2
+                    exit 1
+                fi
+
+                # Loop through the CPUs and save the current governor for each CPU that has a governor file
+                for cpu in /sys/devices/system/cpu/cpu[0-9]*; do
+
+                    # Skip CPUs that do not have a governor file
+                    cpu_governor_file="$cpu/cpufreq/scaling_governor"
+                    if [[ ! -f "$cpu_governor_file" ]]; then
+                        continue
+                    fi
+
+                    # Use the CPU directory name as the filename for its saved governor
+                    cpu_name=$(basename "$cpu")
+
+                    # Save the original governor and discard the incomplete backup if the write fails
+                    if ! cat "$cpu_governor_file" > "$temp_backup_dir/$cpu_name"; then
+                        echo "[ERROR] - Failed to save the original CPU governor setting for $cpu_name." >&2
+                        rm -rf -- "$temp_backup_dir"
+                        exit 1
+                    fi
+
+                done
+
+                # Save the run ID so the test script can identify its own backup during cleanup
+                if [[ -n "$CPU_GOVERNOR_BACKUP_OWNER" ]] && ! printf '%s\n' "$CPU_GOVERNOR_BACKUP_OWNER" > "$temp_backup_dir/owner"; then
+                    echo "[ERROR] - Failed to save the CPU governor backup owner." >&2
+                    rm -rf -- "$temp_backup_dir"
+                    exit 1
+                fi
+
+                # Move the completed backup into place before setting the new governor
+                if ! mv -T "$temp_backup_dir" "$cpu_governor_backup_path"; then
+                    echo "[ERROR] - Failed to save the original CPU governor settings." >&2
+                    rm -rf -- "$temp_backup_dir"
+                    exit 1
+                fi
+
+            fi
+
+            # Output the requested CPU governor mode before applying it
             echo "Setting CPU governor to $requested_governor..."
+
+            # Loop through the CPUs that have a governor file
             for cpu in /sys/devices/system/cpu/cpu[0-9]*; do
-                echo "$requested_governor" | $SUDO tee "$cpu/cpufreq/scaling_governor" > /dev/null || cpu_gov_set_fail=1
+
+                # Skip CPUs that do not have a governor file
+                cpu_governor_file="$cpu/cpufreq/scaling_governor"
+                if [[ ! -f "$cpu_governor_file" ]]; then
+                    continue
+                fi
+
+                # Set the CPU governor and record any failures so restoration can be attempted
+                echo "$requested_governor" | $SUDO tee "$cpu_governor_file" > /dev/null || cpu_gov_set_fail=1
+
             done
 
+            # Return an error if any CPU governor could not be set
             if [[ "$cpu_gov_set_fail" -ne 0 ]]; then
                 echo "[ERROR] - Failed to set one or more CPU governor values."
                 return 1
@@ -354,33 +414,71 @@ function set_cpu_freq() {
 
         cpu_governor_restore)
 
-            # Restore the original CPU governor setting
-            if [[ -f "$STATE_FILE" ]]; then
-                local restore_fail=0
+            # Skip restoration if the test script did not create the saved governor backup
+            if [[ -n "$CPU_GOVERNOR_BACKUP_OWNER" ]] && ! grep -Fxq -- "$CPU_GOVERNOR_BACKUP_OWNER" "$cpu_governor_backup_path/owner" 2>/dev/null; then
+                return 0
+            fi
 
-                # Read in the original governor setting from the state file
+            # Declare the flag for failed restoration and the path to each CPU's saved governor
+            local restore_fail=0
+            local cpu_governor_backup_file
+
+            # Check for a backup directory containing the original CPU governor settings
+            if [[ -d "$cpu_governor_backup_path" ]]; then
+
+                echo -e "\nRestoring the original CPU governor settings..."
+
+                # Loop through the saved governor files and restore the corresponding CPUs
+                for cpu_governor_backup_file in "$cpu_governor_backup_path"/cpu[0-9]*; do
+
+                    # Find the CPU governor file using the CPU name stored in the backup filename
+                    cpu_name=$(basename "$cpu_governor_backup_file")
+                    cpu_governor_file="/sys/devices/system/cpu/$cpu_name/cpufreq/scaling_governor"
+
+                    # Record the failure and continue restoring the other CPU governors
+                    if ! $SUDO tee "$cpu_governor_file" < "$cpu_governor_backup_file" > /dev/null; then
+                        restore_fail=1
+                    fi
+
+                done
+
+            elif [[ -f "$cpu_governor_backup_path" ]]; then
+
+                # Read in the original governor setting from an older backup file that contains one setting for all CPUs
                 local orig
-                orig=$(cat "$STATE_FILE")
+                orig=$(cat "$cpu_governor_backup_path")
 
                 # Restore the CPU governor to the original setting for all CPUs
                 echo -e "\nRestoring CPU governor to $orig..."
                 for cpu in /sys/devices/system/cpu/cpu[0-9]*; do
-                    echo "$orig" | $SUDO tee "$cpu/cpufreq/scaling_governor" > /dev/null || restore_fail=1
+
+                    # Skip CPUs that do not have a governor file
+                    cpu_governor_file="$cpu/cpufreq/scaling_governor"
+                    if [[ ! -f "$cpu_governor_file" ]]; then
+                        continue
+                    fi
+
+                    # Apply the saved governor to this CPU and record any restore failure
+                    echo "$orig" | $SUDO tee "$cpu_governor_file" > /dev/null || restore_fail=1
+
                 done
 
-                if [[ "$restore_fail" -ne 0 ]]; then
-                    echo "[ERROR] - Failed to restore one or more CPU governor values."
-                    return 1
-                fi
-
-                # Remove the temp state file after restoration
-                rm -f "$STATE_FILE"
-
             else
+
+                # Report that there is no backup available to restore
                 echo "[ERROR] - No saved governor state found!"
                 return 1
 
             fi
+
+            # Keep the backup if any CPU governor could not be restored
+            if [[ "$restore_fail" -ne 0 ]]; then
+                echo "[ERROR] - Failed to restore one or more CPU governor values."
+                return 1
+            fi
+
+            # Remove the backup after restoration
+            rm -r -- "$cpu_governor_backup_path"
             ;;
 
         *)

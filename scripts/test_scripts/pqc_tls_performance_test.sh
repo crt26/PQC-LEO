@@ -1358,6 +1358,11 @@ function sys_state_configure() {
 
         fi
 
+        # Set the backup owner before configuring the governor when full system state configuration is requested
+        if [ "${#core_only_flag[@]}" -eq 0 ]; then
+            export CPU_GOVERNOR_BACKUP_OWNER="$$-$RANDOM"
+        fi
+
         # Capture the target CPU core whilst displaying the util script's prompts and messages
         state_out="$(set -o pipefail; "$util_scripts/system_state_configurer.sh" "$sys_state_configure_flag" "${core_only_flag[@]}" | tee >(cat >&2))"
         exit_status=$?
@@ -1374,11 +1379,13 @@ function sys_state_configure() {
             # Determine whether to continue or exit based on the user's response
             if [ "$user_y_n_response" -eq 1 ]; then
 
+                # Restore the governor before continuing if the utility left a saved setting after the failure
+                sys_state_configure "test_end" || exit 1
+
                 # Output the warning and force the CPU core to be 0
                 echo -e "Continuing with the test, but results may be inaccurate due to incorrect system state configuration.\n"
                 TARGET_CPU_CORE=0
                 export TARGET_CPU_CORE
-                sys_state_set_ok=0
                 return 0
 
             else
@@ -1404,15 +1411,10 @@ function sys_state_configure() {
         # Export the TARGET_CPU_CORE value as an environment variable for use in the test scripts
         export TARGET_CPU_CORE
 
-        # Mark the governor for restoration if this instance configured the full system state
-        if [ "${#core_only_flag[@]}" -eq 0 ]; then
-            sys_state_set_ok=1
-        fi
-    
     elif [[ "$config_stage" == "test_end" ]]; then
 
-        # Skip restore unless this instance set the governor
-        if [ "$sys_state_set_ok" -eq 0 ]; then
+        # Skip restore if this test did not request a governor change
+        if [ -z "$CPU_GOVERNOR_BACKUP_OWNER" ]; then
             echo -e "\n"
             return 0
         fi
@@ -1425,8 +1427,8 @@ function sys_state_configure() {
             return 1
         fi
 
-        # Reset the sys_state_set_ok flag to indicate that the system state has been restored
-        sys_state_set_ok=0
+        # Clear the CPU governor backup owner after restoration
+        CPU_GOVERNOR_BACKUP_OWNER=""
 
         # Unset the TARGET_CPU_CORE environment variable to clean up the environment
         unset TARGET_CPU_CORE
@@ -1799,7 +1801,7 @@ function main() {
     sys_state_configure_flag="--set-default"
     configure_sys_state=0
     use_custom_sys_state=0
-    sys_state_set_ok=0
+    CPU_GOVERNOR_BACKUP_OWNER=""
     trap_cleanup_done=0
 
     # Set the default TCP port values

@@ -11,7 +11,7 @@
 
 # Declare global script variables
 sys_state_configure_flag="--set-default" # options (--set-default (default method) | --set-custom)
-sys_state_set_ok=0
+CPU_GOVERNOR_BACKUP_OWNER=""
 trap_cleanup_done=0
 custom_flags=()
 
@@ -281,6 +281,9 @@ function sys_state_configure() {
     # Determine which configuration actions to take based on the passed argument
     if [[ "$config_stage" == "test_start" ]]; then
 
+        # Set the backup owner before configuring the governor so cleanup can restore it if setup fails
+        export CPU_GOVERNOR_BACKUP_OWNER="$$-$RANDOM"
+
         # Set the system state and capture the target CPU core whilst displaying the util script's prompts and messages
         state_out="$(set -o pipefail; "$util_scripts/system_state_configurer.sh" "$sys_state_configure_flag" | tee >(cat >&2))"
         exit_status=$?
@@ -297,10 +300,12 @@ function sys_state_configure() {
             # Determine whether to continue or exit based on the user's response
             if [ "$user_y_n_response" -eq 1 ]; then
 
+                # Restore the governor before continuing if the utility left a saved setting after the failure
+                sys_state_configure "test_end" || exit 1
+
                 # Output the warning and force the CPU core to be 0
                 echo -e "Continuing with the test, but results may be inaccurate due to incorrect system state configuration.\n"
                 TARGET_CPU_CORE=0
-                sys_state_set_ok=0
                 return 0
 
             else
@@ -323,13 +328,10 @@ function sys_state_configure() {
             exit 1
         fi
 
-        # Set the sys_state_set_ok flag to indicate that the system state has been set successfully
-        sys_state_set_ok=1
-    
     elif [[ "$config_stage" == "test_end" ]]; then
 
-        # Skip restore if system state was not set successfully and the user continued anyway
-        if [ "$sys_state_set_ok" -eq 0 ]; then
+        # Skip restore if this test did not request a governor change
+        if [ -z "$CPU_GOVERNOR_BACKUP_OWNER" ]; then
             echo -e "\n"
             return 0
         fi
@@ -344,8 +346,8 @@ function sys_state_configure() {
             return 1
         fi
 
-        # Reset the sys_state_set_ok flag to indicate that the system state has been restored
-        sys_state_set_ok=0
+        # Clear the CPU governor backup owner after restoration
+        CPU_GOVERNOR_BACKUP_OWNER=""
         
     else
         echo -e "[ERROR] - Invalid argument passed to sys_state_configure function, please check the code and try again."
