@@ -144,8 +144,12 @@ function get_user_yes_no() {
     # Get the user input for the yes or no question
     while true; do
 
-        # Output the question to the user and get their response
-        read -p "$user_prompt (y/n): " user_input
+        # Clear the previous response before prompting the user
+        user_input=""
+        if ! read -p "$user_prompt (y/n): " user_input && [ -z "$user_input" ]; then
+            echo "[ERROR] - Unable to read a response. Exiting the test." >&2
+            exit 1
+        fi
 
         # Validate the input and set the response
         case $user_input in
@@ -408,16 +412,15 @@ function sys_state_configure() {
     # Determine which configuration actions to take based on the passed argument
     if [[ "$config_stage" == "test_start" ]]; then
 
-        # Set the system state for the test and capture the target CPU core for the test from the util script's output
-        state_out="$("$util_scripts/system_state_configurer.sh" "$sys_state_configure_flag" 2>&1)"
+        # Set the system state and capture the target CPU core whilst displaying the util script's prompts and messages
+        state_out="$(set -o pipefail; "$util_scripts/system_state_configurer.sh" "$sys_state_configure_flag" | tee >(cat >&2))"
         exit_status=$?
 
         # Check that there was no errors with setting the system state
         if [ $exit_status -ne 0 ]; then
 
-            # Output the warning to the user
-            echo "$state_out" >&2
-            echo -e "[ERROR] - Failed to set system state for the test, please check the error message below and try again."
+            # Output the error message to the user
+            echo -e "[ERROR] - Failed to set system state for the test, please check the output above."
 
             # Ask the user if they wish to continue with the test despite the failure to set the system state
             get_user_yes_no "Do you wish to continue with the test despite the failure to set the system state?"

@@ -46,8 +46,12 @@ function get_user_yes_no() {
     # Get the user input for the yes or no question
     while true; do
 
-        # Output the question to the user and get their response
-        read -p "$user_prompt (y/n): " user_input
+        # Clear the previous response before prompting the user
+        user_input=""
+        if ! read -p "$user_prompt (y/n): " user_input && [ -z "$user_input" ]; then
+            echo "[ERROR] - Unable to read a response. Exiting the test." >&2
+            exit 1
+        fi
 
         # Validate the input and set the response
         case $user_input in
@@ -1322,20 +1326,47 @@ function sys_state_configure() {
     local state_file="/tmp/.orig_cpu_governor"
     local state_out=""
     local exit_status=0
+    local core_only_flag=()
 
     # Determine which configuration actions to take based on the passed argument
     if [[ "$config_stage" == "test_start" ]]; then
 
-        # Set the system state for the test and capture the target CPU core for the test from the util script's output
-        state_out="$("$util_scripts/system_state_configurer.sh" "$sys_state_configure_flag" 2>&1)"
+        # Check for a saved governor setting before configuring the system state
+        if [[ -e "$state_file" || -L "$state_file" ]]; then
+
+            # Warn the user about the saved CPU governor setting
+            echo "[WARNING] - A saved CPU governor setting already exists. Another test may be using the governor or an earlier run may have left a backup."
+
+            # Display the current governor on CPU 0 if it is accessible
+            local current_cpu_governor
+            if current_cpu_governor=$(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor 2>/dev/null) && [ -n "$current_cpu_governor" ]; then
+                echo "[NOTICE] - CPU 0 is currently using the $current_cpu_governor governor."
+            else
+                echo "[WARNING] - Unable to read the current governor on CPU 0."
+            fi
+
+            # Prompt the user to decide whether to continue with the current CPU governor and select a CPU core for the test
+            get_user_yes_no "Do you wish to continue with the current CPU governor and select a CPU core for this test?"
+
+            # Determine whether to continue or exit based on the user's response
+            if [ "$user_y_n_response" -eq 0 ]; then
+                exit 0
+            fi
+
+            # Define the core_only_flag to indicate that only the CPU core should be set, not the governor
+            core_only_flag=(--core-only)
+
+        fi
+
+        # Capture the target CPU core whilst displaying the util script's prompts and messages
+        state_out="$(set -o pipefail; "$util_scripts/system_state_configurer.sh" "$sys_state_configure_flag" "${core_only_flag[@]}" | tee >(cat >&2))"
         exit_status=$?
 
         # Check that there was no errors with setting the system state
         if [ $exit_status -ne 0 ]; then
 
-            # Output the warning to the user
-            echo "$state_out" >&2
-            echo -e "[ERROR] - Failed to set system state for the test, please check the error message below and try again."
+            # Output the error message to the user
+            echo -e "[ERROR] - Failed to set system state for the test, please check the output above."
 
             # Ask the user if they wish to continue with the test despite the failure to set the system state
             get_user_yes_no "Do you wish to continue with the test despite the failure to set the system state?"
@@ -1373,12 +1404,14 @@ function sys_state_configure() {
         # Export the TARGET_CPU_CORE value as an environment variable for use in the test scripts
         export TARGET_CPU_CORE
 
-        # Set the sys_state_set_ok flag to indicate that the system state has been set successfully
-        sys_state_set_ok=1
+        # Mark the governor for restoration if this instance configured the full system state
+        if [ "${#core_only_flag[@]}" -eq 0 ]; then
+            sys_state_set_ok=1
+        fi
     
     elif [[ "$config_stage" == "test_end" ]]; then
 
-        # Skip restore if system state was not set successfully and the user continued anyway
+        # Skip restore unless this instance set the governor
         if [ "$sys_state_set_ok" -eq 0 ]; then
             echo -e "\n"
             return 0

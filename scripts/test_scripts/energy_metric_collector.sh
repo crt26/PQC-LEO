@@ -34,8 +34,12 @@ function get_user_yes_no() {
     # Get the user input for the yes or no question
     while true; do
 
-        # Output the question to the user and get their response
-        read -p "$user_prompt (y/n): " user_input
+        # Clear the previous response before prompting the user
+        user_input=""
+        if ! read -p "$user_prompt (y/n): " user_input && [ -z "$user_input" ]; then
+            echo "[ERROR] - Unable to read a response." >&2
+            exit 1
+        fi
 
         # Validate the input and set the response
         case $user_input in

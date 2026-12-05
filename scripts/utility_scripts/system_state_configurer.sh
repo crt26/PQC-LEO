@@ -18,6 +18,7 @@
 # Define the global variables
 configure_type=""
 configure_value_type=""
+core_only=0
 
 # Define the default values for the system states
 cpu_governor_mode="performance"
@@ -32,10 +33,11 @@ function output_help() {
     # Output the supported options and their usage to the user
     echo "Usage: system_state_configurer.sh [options]"
     echo "Options:"
-    echo "--set-custom   Set custom CPU governor and CPU core values. Fan settings are prompted for but not yet applied."
-    echo "--set-default  Set the system state to the default configuration optimised for testing."
-    echo "--restore      Restore the saved CPU governor setting."
-    echo "--help         Display the help message."
+    echo "--set-custom      Set custom CPU governor and CPU core values. Fan settings are prompted for but not yet applied."
+    echo "--set-default     Set the system state to the default configuration optimised for testing."
+    echo "--core-only       Select only the CPU core (requires --set-default or --set-custom)."
+    echo "--restore         Restore the saved CPU governor setting."
+    echo "--help            Display the help message."
 
 }
 
@@ -84,6 +86,13 @@ function parse_args() {
                 ;;
 
 
+            --core-only)
+
+                # Set the flag to select the CPU core only
+                core_only=1
+                shift
+                ;;
+
             --restore)
 
                 # Ensure that configure type is not already set
@@ -113,21 +122,92 @@ function parse_args() {
 
 #-------------------------------------------------------------------------------------------------------------------------------
 function cpu_core_detector() {
-    # Function for determining which CPU core to run the tests on. By default, it will select the second core if more than one is 
-    # available to avoid running tests on the core more likely to be used by system processes.
+    # Function for selecting the first allowed CPU core for the tests, preferring a core other than CPU 0 when available.
 
     # TO-DO improve to automatically determine the best CPU core to use based on the system topology
 
-    # Store the number of available CPU Cores
-    local n
-    n=$(nproc)
+    # Read the allowed CPU list. A range starting at CPU 0 always includes CPU 1.
+    target_cpu_core=$(awk '
+        $1 == "Cpus_allowed_list:" {
+            split($2, cpu_cores, /[,-]/)
+            core = cpu_cores[1]
+            if ($2 ~ /^0-/) {
+                core = 1
+            } else if (core == 0 && cpu_cores[2] != "") {
+                core = cpu_cores[2]
+            }
+            print core
+            exit
+        }
+    ' "/proc/$$/status")
 
-    # Utilise the second core for testing if more than one is available to avoid running tests on core more used by system processes
-    if [[ "$n" -le 1 ]]; then
-        target_cpu_core="0"
-    else
-        target_cpu_core="1"
+    # Ensure that an allowed core was found before proceeding
+    if [ -z "$target_cpu_core" ]; then
+        echo "[ERROR] - Unable to determine an available CPU core for the tests." >&2
+        return 1
     fi
+
+}
+
+#-------------------------------------------------------------------------------------------------------------------------------
+function get_custom_cpu_core() {
+    # Helper function for prompting the user to select a CPU core for the tests and validating the selection against the
+    # CPU cores available to the current process.
+
+    # Declare the local variables for storing the available CPU cores and the user's selection
+    local available_cpu_core_list
+    local cpu_core_ranges=()
+    local cpu_core_range
+    local first_available_core
+    local last_available_core
+    local user_cpu_core_choice
+
+    # Get the list of CPU cores available to the current process
+    available_cpu_core_list=$(awk '$1 == "Cpus_allowed_list:" { print $2; exit }' "/proc/$$/status")
+
+    # Ensure that the available CPU core list is not empty before proceeding
+    if [ -z "$available_cpu_core_list" ]; then
+        echo "[ERROR] - Unable to determine the available CPU cores for the tests." >&2
+        exit 1
+    fi
+
+    # Split the available CPU core list into individual cores and ranges
+    IFS=',' read -r -a cpu_core_ranges <<< "$available_cpu_core_list"
+
+    # Prompt the user for a CPU core to run the tests on until a valid value is selected
+    while true; do
+
+        # Prompt the user for their response and read it in
+        if ! read -p "Please enter the CPU core number to run the tests on ($available_cpu_core_list): " user_cpu_core_choice && [ -z "$user_cpu_core_choice" ]; then
+            echo "[ERROR] - Unable to read the target CPU core." >&2
+            exit 1
+        fi
+
+        # Ensure that the entered value is a valid integer
+        if ! [[ "$user_cpu_core_choice" =~ ^[0-9]+$ ]]; then
+            echo "[WARNING] - Invalid input, please enter a valid integer for the CPU core number."
+            continue
+        fi
+
+        # Loop through each available CPU core or range
+        for cpu_core_range in "${cpu_core_ranges[@]}"; do
+
+            # Set the first and last CPU core numbers, using the same number for an individual core
+            first_available_core="${cpu_core_range%-*}"
+            last_available_core="${cpu_core_range#*-}"
+
+            # Store the target CPU core if the user's selection is within the current range
+            if [ "$user_cpu_core_choice" -ge "$first_available_core" ] && [ "$user_cpu_core_choice" -le "$last_available_core" ]; then
+                target_cpu_core="$user_cpu_core_choice"
+                return 0
+            fi
+
+        done
+
+        # Output a warning and prompt the user again if the selected CPU core is unavailable
+        echo "[WARNING] - Invalid CPU core number entered, please select a core from $available_cpu_core_list."
+
+    done
 
 }
 
@@ -155,8 +235,11 @@ function get_custom_state_values() {
             ((option_number++))
         done
 
-        # Prompt the user for their selection
-        read -p "Enter the CPU governor mode (1-${#valid_governors[@]}): " cpu_governor_choice
+        # Prompt to select the desired CPU governor mode and read the user's selection
+        if ! read -p "Enter the CPU governor mode (1-${#valid_governors[@]}): " cpu_governor_choice && [ -z "$cpu_governor_choice" ]; then
+            echo "[ERROR] - Unable to read the CPU governor mode." >&2
+            exit 1
+        fi
 
         # Validate the user's selection and set the cpu_governor_mode variable accordingly
         if [[ "$cpu_governor_choice" -ge 1 && "$cpu_governor_choice" -le ${#valid_governors[@]} ]]; then
@@ -168,40 +251,22 @@ function get_custom_state_values() {
     
     done
 
-    # Determine the number of cores available on the system, including virtual threads
-    local core_count=$(nproc)
-    echo "The system has a total of $core_count CPU cores (including virtual threads)."
-
-    # Prompt the user for a CPU core to run the tests on until a valid value is selected
-    while true; do
-
-        # Prompt the user to enter a CPU core number to run the tests
-        read -p "Please enter the CPU core number to run the tests on (0-$(($core_count - 1))): " cpu_core_choice
-
-        # Ensure that the entered value is a valid integer 
-        if ! [[ "$cpu_core_choice" =~ ^[0-9]+$ ]]; then
-            echo "[WARNING] - Invalid input, please enter a valid integer for the CPU core number."
-            continue
-        fi
-
-        # Ensure that the entered core number is within the valid range of available cores on the system
-        if [[ "$cpu_core_choice" -ge 0 && "$cpu_core_choice" -lt "$core_count" ]]; then
-            target_cpu_core="$cpu_core_choice"
-            break
-        else
-            echo "[WARNING] - Invalid CPU core number entered, please enter a valid integer between 0 and $(($core_count - 1))"
-        fi
-
-    done
+    # Prompt the user to select the CPU core for the tests
+    get_custom_cpu_core
 
     # Prompt the user for the desired fan configuration until a valid setting is set
     while true; do
 
-        # Prompt the user for the desired fan mode
+        # Output the available fan speed targets to the user
         echo "Available fan speed targets:"
         echo "1) Max Speed"
         echo "2) Off"
-        read -p "Please select the desired fan speed target (1-2): " user_fan_target
+
+        # Prompt the user to select the desired fan speed target and read the user's selection
+        if ! read -p "Please select the desired fan speed target (1-2): " user_fan_target && [ -z "$user_fan_target" ]; then
+            echo "[ERROR] - Unable to read the desired fan speed target." >&2
+            exit 1
+        fi
 
         # Ensure that the entered value is a valid integer
         if ! [[ "$user_fan_target" =~ ^[1-2]$ ]]; then
@@ -348,19 +413,35 @@ function sys_state_modifier_entrypoint() {
         exit 1
     fi
 
-    # if the configure type is set and the value type is custom, get the custom values from the user
+    # Ensure that core-only selection is used with default or custom settings
+    if [[ "$core_only" -eq 1 && "$configure_type" != "set" ]]; then
+        echo "[ERROR] - The --core-only flag requires --set-default or --set-custom."
+        exit 1
+    fi
+
+    # Get the custom values from the user based on the configuration flags
     if [[ "$configure_type" == "set" && "$configure_value_type" == "custom" ]]; then
-        get_custom_state_values
+
+        # Determine whether to prompt the user for only the CPU core or for all custom values
+        if [[ "$core_only" -eq 1 ]]; then
+            get_custom_cpu_core
+        else
+            get_custom_state_values
+        fi
+
     fi
 
     # Run the system state modifications based on the detected configuration type and value type
     if [[ "$configure_type" == "set" ]]; then
 
-        # Call the relevant system state configuration functions in set mode
-        set_cpu_freq "cpu_governor_set"
-        
+        # Select the default CPU core before changing the CPU governor
         if [[ "$configure_value_type" == "default" ]]; then
-            cpu_core_detector
+            cpu_core_detector || exit 1
+        fi
+
+        # Configure the CPU governor when full system state configuration is requested
+        if [[ "$core_only" -eq 0 ]]; then
+            set_cpu_freq "cpu_governor_set"
         fi
 
         # If the any of the system state configuration functions failed, restore the original state for the function that did not fail if any
