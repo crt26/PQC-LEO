@@ -252,6 +252,20 @@ function check_control_port() {
 }
 
 #-------------------------------------------------------------------------------------------------------------------------------
+function stop_server() {
+    # Helper function for stopping the active OpenSSL server and waiting for it to exit. This will be called when the test script 
+    # is exiting or when a client abort signal is received.
+
+    # Check if the server PID is set and if so, kill the process and wait for it to exit
+    if [[ -n "$server_pid" ]]; then
+        kill "$server_pid" 2>/dev/null
+        wait "$server_pid" 2>/dev/null
+        server_pid=""
+    fi
+
+}
+
+#-------------------------------------------------------------------------------------------------------------------------------
 function check_client_abort() {
     # Function for handling an abort from the TLS client. It stops the active OpenSSL server if one was started
     # and exits the test script with an error.
@@ -264,8 +278,7 @@ function check_client_abort() {
 
         # Stop the OpenSSL server and wait for it to exit if it was started
         if [[ -n "$active_server_pid" ]]; then
-            kill "$active_server_pid" 2>/dev/null
-            wait "$active_server_pid" 2>/dev/null
+            stop_server
         fi
 
         # Report why the test script is exiting
@@ -426,7 +439,11 @@ function pqc_tests() {
 
                 # Check if the server has started before sending the ready signal to the client
                 until netstat -tuln | grep ":$S_SERVER_PORT" > /dev/null; do
-                    :
+                    if ! kill -0 "$server_pid" 2>/dev/null; then
+                        wait "$server_pid" 2>/dev/null
+                        echo "[ERROR] - OpenSSL s_server exited before listening on port $S_SERVER_PORT." >&2
+                        exit 1
+                    fi
                 done
 
                 # Send the ready signal to the client
@@ -439,14 +456,14 @@ function pqc_tests() {
                 if [ $signal_message == "complete" ]; then
 
                     # Successful completion of the test from the client
-                    kill $server_pid
+                    stop_server
                     break
 
                 elif [ $signal_message == "failed" ]; then
 
                     # Restart sig/kem combination if a failed signal is received from the client
                     echo "[ERROR] - 3000 failed attempts signal received from client, restarting sig/kem combination"
-                    kill $server_pid
+                    stop_server
                     sleep 2
                 
                 fi
@@ -519,7 +536,11 @@ function classic_tests() {
 
                     # Check if the s_server has started before sending the ready signal to the client
                     until netstat -tuln | grep ":$S_SERVER_PORT" > /dev/null; do
-                        :
+                        if ! kill -0 "$server_pid" 2>/dev/null; then
+                            wait "$server_pid" 2>/dev/null
+                            echo "[ERROR] - OpenSSL s_server exited before listening on port $S_SERVER_PORT." >&2
+                            exit 1
+                        fi
                     done
 
                     # Send the ready signal to the client and wait for the test status signal
@@ -532,14 +553,14 @@ function classic_tests() {
                     if [[ "$signal_message" == "complete" ]]; then
 
                         # Successful completion of the test from the client
-                        kill "$server_pid"
+                        stop_server
                         break
 
                     elif [[ "$signal_message" == "failed" ]]; then
 
                         # Restart the current combination if the failed signal is received from the client
                         echo "[ERROR] - 3000 failed attempts signal received from client, restarting signature/group/ciphersuite combination"
-                        kill "$server_pid"
+                        stop_server
                         sleep 2
 
                     fi
@@ -563,6 +584,12 @@ function tls_server_test_entrypoint() {
     # Setup the base environment for the test suite
     setup_base_env
     clear
+
+    # Stop the active OpenSSL server before returning to the test controller
+    server_pid=""
+    trap 'stop_server' EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
 
     # Check if custom ports have been used and if so, outputting a warning message
     if [ "$SERVER_CONTROL_PORT" != "25000" ] || [ "$CLIENT_CONTROL_PORT" != "25001" ] || [ "$S_SERVER_PORT" != "4433" ]; then
