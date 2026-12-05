@@ -437,8 +437,9 @@ function pqc_tests() {
                     -accept "$S_SERVER_PORT" &
                 server_pid=$!
 
-                # Check if the server has started before sending the ready signal to the client
-                until netstat -tuln | grep ":$S_SERVER_PORT" > /dev/null; do
+                # Wait for the exact TCP port to be listening and ensure the server is still running
+                until netstat -tln | grep ":$S_SERVER_PORT[[:space:]]" > /dev/null &&
+                    kill -0 "$server_pid" 2>/dev/null; do
                     if ! kill -0 "$server_pid" 2>/dev/null; then
                         wait "$server_pid" 2>/dev/null
                         echo "[ERROR] - OpenSSL s_server exited before listening on port $S_SERVER_PORT." >&2
@@ -534,8 +535,9 @@ function classic_tests() {
                         -accept "$S_SERVER_PORT" &
                     server_pid=$!
 
-                    # Check if the s_server has started before sending the ready signal to the client
-                    until netstat -tuln | grep ":$S_SERVER_PORT" > /dev/null; do
+                    # Wait for the exact TCP port to be listening and ensure the server is still running
+                    until netstat -tln | grep ":$S_SERVER_PORT[[:space:]]" > /dev/null &&
+                        kill -0 "$server_pid" 2>/dev/null; do
                         if ! kill -0 "$server_pid" 2>/dev/null; then
                             wait "$server_pid" 2>/dev/null
                             echo "[ERROR] - OpenSSL s_server exited before listening on port $S_SERVER_PORT." >&2
