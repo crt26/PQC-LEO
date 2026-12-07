@@ -316,10 +316,9 @@ function parse_args {
 
     # Determine which notice needs to be printed for the configuration of system state
     if [[ $configure_sys_state -eq 1 && $use_custom_sys_state -eq 0 ]]; then
-        echo "[NOTICE] - The system performance state will be modified for the testing"
-
+        echo -e "[NOTICE] - The system performance state will be modified for the testing\n"
     elif [[ $configure_sys_state -eq 1 && $use_custom_sys_state -eq 1 ]]; then
-        echo "[NOTICE] - Custom system performance state values will be used for the testing"
+        echo -e "[NOTICE] - Custom system performance state values will be used for the testing\n"
     fi
 
     # Ensure that none of the custom ports set are the same
@@ -1335,14 +1334,14 @@ function sys_state_configure() {
         if [[ -e "$state_file" || -L "$state_file" ]]; then
 
             # Warn the user about the saved CPU governor setting
-            echo "[WARNING] - A saved CPU governor setting already exists. Another test may be using the governor or an earlier run may have left a backup."
+            echo -e "\n[WARNING] - A saved CPU governor setting already exists. Another test may be using the governor or an earlier run may have left a backup."
 
             # Display the current governor on CPU 0 if it is accessible
             local current_cpu_governor
             if current_cpu_governor=$(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor 2>/dev/null) && [ -n "$current_cpu_governor" ]; then
-                echo "[NOTICE] - CPU 0 is currently using the $current_cpu_governor governor."
+                echo -e "[NOTICE] - CPU 0 is currently using the $current_cpu_governor governor.\n"
             else
-                echo "[WARNING] - Unable to read the current governor on CPU 0."
+                echo -e "[WARNING] - Unable to read the current governor on CPU 0.\n"
             fi
 
             # Prompt the user to decide whether to continue with the current CPU governor and select a CPU core for the test
@@ -1371,7 +1370,7 @@ function sys_state_configure() {
         if [ $exit_status -ne 0 ]; then
 
             # Output the error message to the user
-            echo -e "[ERROR] - Failed to set system state for the test, please check the output above."
+            echo -e "[ERROR] - Failed to set system state for the test, please check the output above.\n"
 
             # Ask the user if they wish to continue with the test despite the failure to set the system state
             get_user_yes_no "Do you wish to continue with the test despite the failure to set the system state?"
@@ -1508,7 +1507,7 @@ function check_target_cpu_core_availability() {
     if [ -f "$machine_core_target_file" ]; then
 
         # Output a warning and remove the target file before proceeding
-        echo "[WARNING] - A pre-existing target core indicator is present for this machine type, removing before proceeding"
+        echo -e "\n[WARNING] - A pre-existing target core indicator is present for this machine type, removing before proceeding"
         sleep 2
         rm "$machine_core_target_file"
 
@@ -1544,12 +1543,11 @@ function check_target_cpu_core_availability() {
 
                 # Update the target cpu core environment variable for this machine type
                 TARGET_CPU_CORE="$available_cpu_core"
-                echo "[NOTICE] - Using CPU core $TARGET_CPU_CORE to avoid sharing CPU core $other_machine_target_core with the $other_machine_type instance"
 
             else
 
                 # Output the warning to the user and ask if they want to continue
-                echo "[WARNING] - The target CPU core of $TARGET_CPU_CORE is being used by the $other_machine_type instance and no other core is available"
+                echo -e "\n[WARNING] - The target CPU core of $TARGET_CPU_CORE is being used by the $other_machine_type instance and no other core is available\n"
                 get_user_yes_no "Do you wish to continue with both OpenSSL test instances using the same CPU core?"
 
                 # Determine next action based on the user's response
@@ -1595,6 +1593,11 @@ function run_tests() {
 
         # Handle instances of target CPU core clashes
         check_target_cpu_core_availability
+
+        # Output the final CPU core and its current governor for the tests
+        local current_cpu_governor
+        current_cpu_governor=$(cat "/sys/devices/system/cpu/cpu$((10#$TARGET_CPU_CORE))/cpufreq/scaling_governor" 2>/dev/null)
+        echo -e "\n[NOTICE] - Using CPU core $TARGET_CPU_CORE with CPU governor ${current_cpu_governor:-unknown} for the tests"
 
     else
 
@@ -1643,7 +1646,7 @@ function run_tests() {
     if [[ "$machine_type" == "Client" && "$enable_energy_testing" -eq 1 && "$machine_ip" == 127.* ]]; then
 
         # Warn the user that energy results will not be fully accurate and ask whether they wish to continue
-        echo "[WARNING] - The TLS client and server are running on the same host. Energy readings will include both workloads."
+        echo -e "\n[WARNING] - The TLS client and server are running on the same host. Energy readings will include both workloads.\n"
         get_user_yes_no "Do you wish to proceed with testing?"
 
         # Determine the next action based on the user response

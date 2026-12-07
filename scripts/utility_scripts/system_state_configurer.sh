@@ -185,7 +185,7 @@ function get_custom_cpu_core() {
 
         # Ensure that the entered value is a valid integer
         if ! [[ "$user_cpu_core_choice" =~ ^[0-9]+$ ]]; then
-            echo "[WARNING] - Invalid input, please enter a valid integer for the CPU core number."
+            echo -e "[WARNING] - Invalid input, please enter a valid integer for the CPU core number.\n"
             continue
         fi
 
@@ -205,7 +205,7 @@ function get_custom_cpu_core() {
         done
 
         # Output a warning and prompt the user again if the selected CPU core is unavailable
-        echo "[WARNING] - Invalid CPU core number entered, please select a core from $available_cpu_core_list."
+        echo -e "[WARNING] - Invalid CPU core number entered, please select a core from $available_cpu_core_list.\n"
 
     done
 
@@ -246,7 +246,7 @@ function get_custom_state_values() {
             cpu_governor_mode="${valid_governors[cpu_governor_choice-1]}"
             break
         else
-            echo "[WARNING] - Invalid selection for CPU governor mode, please enter a valid option number"
+            echo -e "[WARNING] - Invalid selection for CPU governor mode, please enter a valid option number\n"
         fi
     
     done

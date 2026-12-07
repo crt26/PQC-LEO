@@ -423,7 +423,7 @@ function sys_state_configure() {
         if [ $exit_status -ne 0 ]; then
 
             # Output the error message to the user
-            echo -e "[ERROR] - Failed to set system state for the test, please check the output above."
+            echo -e "[ERROR] - Failed to set system state for the test, please check the output above.\n"
 
             # Ask the user if they wish to continue with the test despite the failure to set the system state
             get_user_yes_no "Do you wish to continue with the test despite the failure to set the system state?"
@@ -1556,6 +1556,11 @@ function main() {
 
     # Configure the system state and set script traps
     sys_state_configure "test_start"
+
+    # Output the CPU core and its current governor for the tests
+    local current_cpu_governor
+    current_cpu_governor=$(cat "/sys/devices/system/cpu/cpu$((10#$TARGET_CPU_CORE))/cpufreq/scaling_governor" 2>/dev/null)
+    echo -e "\n[NOTICE] - Using CPU core $TARGET_CPU_CORE with CPU governor ${current_cpu_governor:-unknown} for the tests\n"
 
     # Get the test options from the user 
     get_test_options

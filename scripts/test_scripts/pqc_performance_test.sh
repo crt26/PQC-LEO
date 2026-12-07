@@ -137,6 +137,13 @@ function parse_args() {
         exit 1
     fi
 
+    # Determine which notice needs to be printed for the configuration of system state
+    if [[ $configure_sys_state -eq 1 && $use_custom_sys_state -eq 0 ]]; then
+        echo -e "[NOTICE] - The system performance state will be modified for the testing\n"
+    elif [[ $configure_sys_state -eq 1 && $use_custom_sys_state -eq 1 ]]; then
+        echo -e "[NOTICE] - Custom system performance state values will be used for the testing\n"
+    fi
+
 }
 
 #-------------------------------------------------------------------------------------------------------------------------------
@@ -310,7 +317,7 @@ function sys_state_configure() {
         if [ $exit_status -ne 0 ]; then
 
             # Output the error message to the user
-            echo -e "[ERROR] - Failed to set system state for the test, please check the output above."
+            echo -e "[ERROR] - Failed to set system state for the test, please check the output above.\n"
 
             # Ask the user if they wish to continue with the test despite the failure to set the system state
             get_user_yes_no "Do you wish to continue with the test despite the failure to set the system state?"
@@ -956,6 +963,12 @@ function main() {
     # Configure the system state if the user has chosen to do so before starting the performance tests
     if [ "$configure_sys_state" -eq 1 ]; then
         sys_state_configure "test_start"
+
+        # Output the CPU core and its current governor for the speed tests to the user
+        local current_cpu_governor
+        current_cpu_governor=$(cat "/sys/devices/system/cpu/cpu$((10#$TARGET_CPU_CORE))/cpufreq/scaling_governor" 2>/dev/null)
+        echo -e "\n[NOTICE] - Using CPU core $TARGET_CPU_CORE with CPU governor ${current_cpu_governor:-unknown} for the speed tests\n"
+
     fi
 
     # Perform the Liboqs speed and memory performance tests
