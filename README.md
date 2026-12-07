@@ -18,6 +18,8 @@ The project provides automation for:
 
 - Gathering networking performance data for PQC schemes integrated into the TLS 1.3 protocol using the PQC support available natively in OpenSSL 4.0.3 and via the OQS-Provider.
 
+- Configuring the CPU governor and pinning computational speed and TLS performance tests to a target CPU core when requested.
+
 - Measuring the transmission cost of one-way and mutually authenticated TLS 1.3 handshakes across PQC, Hybrid-PQC, and classical configurations.
 
 - Coordinated PQC TLS handshake tests run over the loopback interface or across physical networks between a server and client device.

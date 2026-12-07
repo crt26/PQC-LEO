@@ -29,7 +29,8 @@ function output_help() {
     echo "--energy-baseline-duration=<TIME>             Energy baseline measurement duration in positive whole seconds (default: 60; requires --enable-energy-testing)"
     echo "--custom-energy-control-reply-timeout=<MS>    Set how long the tester waits for control replies from the collector (default: 30000 ms, 0 waits indefinitely). Requires --enable-energy-testing"
     echo "--use-custom-eng-control-ports                Enable the use of custom network control ports for energy testing control signalling (requires --enable-energy-testing to be enabled)"
-    echo "--use-custom-sys-state                        If performing energy testing, use custom system state values for the test instead of the default values."
+    echo "--configure-system-state                      Use the default CPU governor and CPU core for TLS handshake and speed tests."
+    echo "--use-custom-sys-state                        Select a custom CPU governor and CPU core for TLS handshake and speed tests (standard testing requires --configure-system-state)."
     echo "--help                                        Display the help message"
 
 }
@@ -39,14 +40,23 @@ function get_user_yes_no() {
     # Helper function to prompt the user for a yes or no response. The function loops until a valid response ('y' or 'n') is 
     # provided and sets the global variable 'user_y_n_response' to 1 for 'yes' and 0 for 'no'.
 
-    # Set the local user prompt variable to what was passed to the function
+    # Store the user prompt and declare the read exit status
     local user_prompt="$1"
+    local exit_status
 
     # Get the user input for the yes or no question
     while true; do
 
-        # Output the question to the user and get their response
+        # Clear the previous response, prompt the user and capture the read exit status
+        user_input=""
         read -p "$user_prompt (y/n): " user_input
+        exit_status=$?
+
+        # Ensure that the input was read in successfully
+        if [ "$exit_status" -ne 0 ] && [ -z "$user_input" ]; then
+            echo "[ERROR] - Unable to read a response. Exiting the test." >&2
+            exit 1
+        fi
 
         # Validate the input and set the response
         case $user_input in
@@ -241,6 +251,9 @@ function parse_args {
                 echo -e "\n[NOTICE] - Energy testing enabled, ensure the power measurement device is connected and configured correctly\n"
                 enable_energy_testing=1
 
+                # Set that the system state needs configured as this is always done for energy testing
+                configure_sys_state=1
+
                 shift
                 ;;
             
@@ -252,10 +265,17 @@ function parse_args {
                 shift
                 ;;
 
+            --configure-system-state)
+
+                # Set the global flag to indicate the system state should be configured
+                configure_sys_state=1
+                shift
+                ;;
+
             --use-custom-sys-state)
 
                 # Set the system state configuration flag to use custom values
-                custom_sys_state_arg_used="True"
+                use_custom_sys_state=1
                 sys_state_configure_flag="--set-custom"
 
                 shift
@@ -286,21 +306,24 @@ function parse_args {
     fi
 
     # Ensure the collector reply timeout is only set when energy testing is enabled
-    if [[ -n "$control_reply_timeout_ms" ]] && [ "$enable_energy_testing" -eq 0 ]; then
+    if [[ -n "$control_reply_timeout_ms" ]] && [ $enable_energy_testing -eq 0 ]; then
         echo "[ERROR] - The --custom-energy-control-reply-timeout flag requires energy testing to be enabled"
         output_help
         exit 1
     fi
 
-    # Ensure that if the --use-custom-sys-state flag is used, energy testing is also enabled
-    if [ "$custom_sys_state_arg_used" == "True" ] && [ "$enable_energy_testing" == 0 ]; then
-        echo "[ERROR] - The --use-custom-sys-state flag requires energy testing to be enabled"
+    # Perform checks for dependency flags if the --use-custom-sys-state flag is used
+    if [[ $use_custom_sys_state -eq 1 && $configure_sys_state -eq 0 && $enable_energy_testing -eq 0 ]]; then
+        echo "[ERROR] - Using a custom system state configuration cannot be performed without either --configure-system-state or energy testing being enabled"
         output_help
         exit 1
+    fi
 
-    elif [ "$custom_sys_state_arg_used" == "True" ] && [ "$enable_energy_testing" -eq 1 ]; then
-        echo "[NOTICE] - Custom system state values will be used for energy testing"
-
+    # Determine which notice needs to be printed for the configuration of system state
+    if [[ $configure_sys_state -eq 1 && $use_custom_sys_state -eq 0 ]]; then
+        echo -e "[NOTICE] - The system performance state will be modified for the testing\n"
+    elif [[ $configure_sys_state -eq 1 && $use_custom_sys_state -eq 1 ]]; then
+        echo -e "[NOTICE] - Custom system performance state values will be used for the testing\n"
     fi
 
     # Ensure that none of the custom ports set are the same
@@ -633,6 +656,7 @@ function clean_environment() {
     unset ENABLE_ENERGY_TESTING
     unset ENERGY_BASELINE_DURATION
     unset STORE_TEST_RESULTS
+    unset SYSTEM_STATE_CONFIGURED
 
     # Clear the TLS speed test env var if energy testing was not enabled as var was set
     if [ $enable_energy_testing -eq 0 ]; then
@@ -1306,20 +1330,56 @@ function sys_state_configure() {
     local state_file="/tmp/.orig_cpu_governor"
     local state_out=""
     local exit_status=0
+    local core_only_flag=()
 
     # Determine which configuration actions to take based on the passed argument
     if [[ "$config_stage" == "test_start" ]]; then
 
-        # Set the system state for the test and capture the target CPU core for the test from the util script's output
-        state_out="$("$util_scripts/system_state_configurer.sh" "$sys_state_configure_flag" 2>&1)"
+        # Check for a saved governor setting before configuring the system state
+        if [[ -e "$state_file" || -L "$state_file" ]]; then
+
+            # Warn the user about the saved CPU governor setting
+            echo -e "\n[WARNING] - A saved CPU governor setting already exists. Another test may be using the governor or an earlier run may have left a backup."
+
+            # Read the current governor on CPU 0 and capture the exit status
+            local current_cpu_governor
+            current_cpu_governor=$(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor 2>/dev/null)
+            exit_status=$?
+
+            # Display the current governor on CPU 0 if it is accessible
+            if [ "$exit_status" -eq 0 ] && [ -n "$current_cpu_governor" ]; then
+                echo -e "[NOTICE] - CPU 0 is currently using the $current_cpu_governor governor.\n"
+            else
+                echo -e "[WARNING] - Unable to read the current governor on CPU 0.\n"
+            fi
+
+            # Prompt the user to decide whether to continue with the current CPU governor and select a CPU core for the test
+            get_user_yes_no "Do you wish to continue with the current CPU governor and select a CPU core for this test?"
+
+            # Determine whether to continue or exit based on the user's response
+            if [ "$user_y_n_response" -eq 0 ]; then
+                exit 0
+            fi
+
+            # Define the core_only_flag to indicate that only the CPU core should be set, not the governor
+            core_only_flag=(--core-only)
+
+        fi
+
+        # Set the backup owner before configuring the governor when full system state configuration is requested
+        if [ "${#core_only_flag[@]}" -eq 0 ]; then
+            export CPU_GOVERNOR_BACKUP_OWNER="$$-$RANDOM"
+        fi
+
+        # Capture the target CPU core whilst displaying the util script's prompts and messages
+        state_out="$(set -o pipefail; "$util_scripts/system_state_configurer.sh" "$sys_state_configure_flag" "${core_only_flag[@]}" | tee >(cat >&2))"
         exit_status=$?
 
         # Check that there was no errors with setting the system state
         if [ $exit_status -ne 0 ]; then
 
-            # Output the warning to the user
-            echo "$state_out" >&2
-            echo -e "[ERROR] - Failed to set system state for the test, please check the error message below and try again."
+            # Output the error message to the user
+            echo -e "[ERROR] - Failed to set system state for the test, please check the output above.\n"
 
             # Ask the user if they wish to continue with the test despite the failure to set the system state
             get_user_yes_no "Do you wish to continue with the test despite the failure to set the system state?"
@@ -1327,12 +1387,12 @@ function sys_state_configure() {
             # Determine whether to continue or exit based on the user's response
             if [ "$user_y_n_response" -eq 1 ]; then
 
-                # Output the warning and force the CPU core to be 0
+                # Restore the governor before continuing if the utility left a saved setting after the failure
+                sys_state_configure "test_end" || exit 1
+
+                # Output the warning and select an available CPU core using the default settings
                 echo -e "Continuing with the test, but results may be inaccurate due to incorrect system state configuration.\n"
-                TARGET_CPU_CORE=0
-                export TARGET_CPU_CORE
-                sys_state_set_ok=0
-                return 0
+                state_out=$("$util_scripts/system_state_configurer.sh" --set-default --core-only) || exit 1
 
             else
 
@@ -1357,13 +1417,10 @@ function sys_state_configure() {
         # Export the TARGET_CPU_CORE value as an environment variable for use in the test scripts
         export TARGET_CPU_CORE
 
-        # Set the sys_state_set_ok flag to indicate that the system state has been set successfully
-        sys_state_set_ok=1
-    
     elif [[ "$config_stage" == "test_end" ]]; then
 
-        # Skip restore if system state was not set successfully and the user continued anyway
-        if [ "$sys_state_set_ok" -eq 0 ]; then
+        # Skip restore if this test did not request a governor change
+        if [ -z "$CPU_GOVERNOR_BACKUP_OWNER" ]; then
             echo -e "\n"
             return 0
         fi
@@ -1376,8 +1433,8 @@ function sys_state_configure() {
             return 1
         fi
 
-        # Reset the sys_state_set_ok flag to indicate that the system state has been restored
-        sys_state_set_ok=0
+        # Clear the CPU governor backup owner after restoration
+        CPU_GOVERNOR_BACKUP_OWNER=""
 
         # Unset the TARGET_CPU_CORE environment variable to clean up the environment
         unset TARGET_CPU_CORE
@@ -1419,16 +1476,105 @@ function trap_handler() {
     sys_state_configure "test_end"
     cleanup_status=$?
 
+    # Remove the target cpu core indicator file if it is present
+    if [ -f "$machine_core_target_file" ]; then
+        rm "$machine_core_target_file"
+    fi
+
     # If interrupted, exit with signal-style code
     if [ "$trap_handler_flag" == "interrupt" ]; then
         exit 130
     fi
 
     if [ "$prior_exit_status" -eq 0 ] && [ "$cleanup_status" -ne 0 ]; then
-        return "$cleanup_status"
+        exit "$cleanup_status"
     fi
 
     return "$prior_exit_status"
+
+}
+
+#-------------------------------------------------------------------------------------------------------------------------------
+function check_target_cpu_core_availability() {
+    # Function for checking whether the other TLS test role has selected the same CPU core. If there is a clash, the function
+    # selects an available alternative or asks whether to continue on the shared core. The final selection is written to the
+    # target CPU indicator file for this machine type.
+
+    # Define the target CPU indicator filename for this machine type
+    machine_core_target_file="$root_dir/tmp/${machine_type}_target_core.txt"
+
+    # Define the opposing indicator filename based on the current machine type
+    local other_machine_type
+    if [ "$machine_type" == "Server" ]; then
+        other_machine_type="Client"
+    else
+        other_machine_type="Server"
+    fi
+    other_machine_core_target_file="$root_dir/tmp/${other_machine_type}_target_core.txt"
+
+    # Determine if there is already an existing target CPU indicator file for this machine type
+    if [ -f "$machine_core_target_file" ]; then
+
+        # Output a warning and remove the target file before proceeding
+        echo -e "\n[WARNING] - A pre-existing target core indicator is present for this machine type, removing before proceeding"
+        sleep 2
+        rm "$machine_core_target_file"
+
+    fi
+
+    # Determine if the target CPU core for this machine type needs checked
+    if [ -f "$other_machine_core_target_file" ]; then
+
+        # Read in the opposing machine types target core
+        other_machine_target_core=$(< "$other_machine_core_target_file")
+
+        # Ensure that the read in target core is a single int value
+        if ! [[ "$other_machine_target_core" =~ ^[0-9]+$ ]]; then
+            echo "[ERROR] - The opposing machine target core indicator does not contain a valid integer"
+            exit 1
+        fi
+
+        # Attempt to set different target core for this machine type if there is a clash
+        if [ "$TARGET_CPU_CORE" -eq "$other_machine_target_core" ]; then
+
+            # Use the first allowed CPU core unless it clashes. Both endpoints of a CPU range are valid choices.
+            local available_cpu_core
+            available_cpu_core=$(awk -v other_core="$other_machine_target_core" '
+                $1 == "Cpus_allowed_list:" {
+                    split($2, cpu_cores, /[,-]/)
+                    print (cpu_cores[1] == other_core ? cpu_cores[2] : cpu_cores[1])
+                    exit
+                }
+            ' "/proc/$$/status")
+
+            # Use an alternative core if available, otherwise ask whether to continue on the shared core
+            if [ -n "$available_cpu_core" ]; then
+
+                # Update the target cpu core environment variable for this machine type
+                TARGET_CPU_CORE="$available_cpu_core"
+
+            else
+
+                # Output the warning to the user and ask if they want to continue
+                echo -e "\n[WARNING] - The target CPU core of $TARGET_CPU_CORE is being used by the $other_machine_type instance and no other core is available\n"
+                get_user_yes_no "Do you wish to continue with both OpenSSL test instances using the same CPU core?"
+
+                # Determine next action based on the user's response
+                if [ "$user_y_n_response" -eq 0 ]; then
+                    exit 1
+                fi
+
+            fi
+
+        fi
+
+    fi
+
+    # Create the target core indicator file for this machine type before proceeding with the test
+    if ! printf '%s\n' "$TARGET_CPU_CORE" > "$machine_core_target_file"; then
+        echo "[ERROR] - Failed to write the target core indicator file at $machine_core_target_file." >&2
+        exit 1
+    fi
 
 }
 
@@ -1438,8 +1584,11 @@ function run_tests() {
     # other machine, and validates the format of the provided IP address. Based on the machine type (server or client), it 
     # invokes the appropriate test scripts to perform the tests and handles any errors that may occur during execution.
     
-    # If the machine is a client and energy testing is enabled, set the system state and the exit trap for energy testing
-    if [ $machine_type == "Client" ] && [ $enable_energy_testing -eq 1 ]; then
+    # If the system performance state is to be configured, set the desired values and configure traps
+    if [ "$configure_sys_state" -eq 1 ]; then
+
+        # Declare the global filepath variable for target cpu core indicator in case it is needed
+        machine_core_target_file=""
 
         # Set traps before state changes so cleanup runs even if configuration exits early
         trap 'trap_handler "exit"' EXIT
@@ -1448,17 +1597,44 @@ function run_tests() {
         # Configure the system state for the energy test and set the trap to restore the system state on exit or interruption
         sys_state_configure "test_start"
 
+        # Export that configured system state is being used so child processes know to use CPU affinity
+        export SYSTEM_STATE_CONFIGURED=1
+
+        # Handle instances of target CPU core clashes
+        check_target_cpu_core_availability
+
+        # Output the final CPU core and its current governor for the tests
+        local current_cpu_governor
+        current_cpu_governor=$(cat "/sys/devices/system/cpu/cpu$((10#$TARGET_CPU_CORE))/cpufreq/scaling_governor" 2>/dev/null)
+        echo -e "\n[NOTICE] - Using CPU core $TARGET_CPU_CORE with CPU governor ${current_cpu_governor:-unknown} for the tests"
+
+    else
+
+        # Inform child processes that the system state has not been configured
+        export SYSTEM_STATE_CONFIGURED=0
+
     fi
 
     # Set the regex variable for checking the IP address format entered by the user
     ipv4_regex_check="^((25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\.){3}(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])$"
 
+    # Declare the read exit status for the IP address prompt
+    local exit_status
+
     # Prompt the user for the IP address of the other machine until a valid response is given
     while true; do
 
-        # Prompt the user for their response and read it in
+        # Prompt the user for their response and capture the read exit status
         echo -e "\n=== Configure TLS Test IP Parameters ===\n"
+        usr_ip_input=""
         read -p "Please enter the $ip_request_string machine's IP address: " usr_ip_input
+        exit_status=$?
+
+        # Ensure that the input was read in successfully
+        if [ "$exit_status" -ne 0 ] && [ -z "$usr_ip_input" ]; then
+            echo "[ERROR] - Unable to read the other machine's IP address. Exiting the test." >&2
+            exit 1
+        fi
 
         # Format the user IP input by removing trailing spaces
         ip_address=$(echo $usr_ip_input | tr -d ' ')
@@ -1481,6 +1657,22 @@ function run_tests() {
         fi
     
     done
+
+    # Check if the client script is being activated with energy testing on the loopback interface (TODO update docs to mention this)
+    if [[ "$machine_type" == "Client" && "$enable_energy_testing" -eq 1 && "$machine_ip" == 127.* ]]; then
+
+        # Warn the user that energy results will not be fully accurate and ask whether they wish to continue
+        echo -e "\n[WARNING] - The TLS client and server are running on the same host. Energy readings will include both workloads.\n"
+        get_user_yes_no "Do you wish to proceed with testing?"
+
+        # Determine the next action based on the user response
+        if [ "$user_y_n_response" -eq 0 ]; then
+            echo "Exiting testing, please close the server instance as well."
+            sleep 2
+            exit 0
+        fi
+
+    fi
 
     # Output the reminder to move keys before starting the test (will automate in future)
     echo -e "\n!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!"
@@ -1624,8 +1816,9 @@ function main() {
     control_reply_timeout_ms=""
     use_custom_eng_control_ports=0
     sys_state_configure_flag="--set-default"
-    custom_sys_state_arg_used="False"
-    sys_state_set_ok=0
+    configure_sys_state=0
+    use_custom_sys_state=0
+    CPU_GOVERNOR_BACKUP_OWNER=""
     trap_cleanup_done=0
 
     # Set the default TCP port values

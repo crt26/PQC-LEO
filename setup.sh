@@ -88,14 +88,23 @@ function get_user_yes_no() {
     # Helper function to prompt the user for a yes or no response. The function loops until a valid response ('y' or 'n') is 
     # provided and sets the global variable 'user_y_n_response' to 1 for 'yes' and 0 for 'no'.
 
-    # Set the local user prompt variable to what was passed to the function
+    # Store the user prompt and declare the read exit status
     local user_prompt="$1"
+    local exit_status
 
     # Get the user input for the yes or no question
     while true; do
 
-        # Output the question to the user and get their response
+        # Clear the previous response, prompt the user and capture the read exit status
+        user_input=""
         read -p "$user_prompt (y/n): " user_input
+        exit_status=$?
+
+        # Ensure that the input was read in successfully
+        if [ "$exit_status" -ne 0 ] && [ -z "$user_input" ]; then
+            echo "[ERROR] - Unable to read a response." >&2
+            exit 1
+        fi
 
         # Validate the input and set the response
         case $user_input in
