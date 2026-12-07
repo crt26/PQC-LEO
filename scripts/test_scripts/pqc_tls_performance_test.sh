@@ -40,15 +40,20 @@ function get_user_yes_no() {
     # Helper function to prompt the user for a yes or no response. The function loops until a valid response ('y' or 'n') is 
     # provided and sets the global variable 'user_y_n_response' to 1 for 'yes' and 0 for 'no'.
 
-    # Set the local user prompt variable to what was passed to the function
+    # Store the user prompt and declare the read exit status
     local user_prompt="$1"
+    local exit_status
 
     # Get the user input for the yes or no question
     while true; do
 
-        # Clear the previous response before prompting the user
+        # Clear the previous response, prompt the user and capture the read exit status
         user_input=""
-        if ! read -p "$user_prompt (y/n): " user_input && [ -z "$user_input" ]; then
+        read -p "$user_prompt (y/n): " user_input
+        exit_status=$?
+
+        # Ensure that the input was read in successfully
+        if [ "$exit_status" -ne 0 ] && [ -z "$user_input" ]; then
             echo "[ERROR] - Unable to read a response. Exiting the test." >&2
             exit 1
         fi
@@ -1336,9 +1341,13 @@ function sys_state_configure() {
             # Warn the user about the saved CPU governor setting
             echo -e "\n[WARNING] - A saved CPU governor setting already exists. Another test may be using the governor or an earlier run may have left a backup."
 
-            # Display the current governor on CPU 0 if it is accessible
+            # Read the current governor on CPU 0 and capture the exit status
             local current_cpu_governor
-            if current_cpu_governor=$(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor 2>/dev/null) && [ -n "$current_cpu_governor" ]; then
+            current_cpu_governor=$(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor 2>/dev/null)
+            exit_status=$?
+
+            # Display the current governor on CPU 0 if it is accessible
+            if [ "$exit_status" -eq 0 ] && [ -n "$current_cpu_governor" ]; then
                 echo -e "[NOTICE] - CPU 0 is currently using the $current_cpu_governor governor.\n"
             else
                 echo -e "[WARNING] - Unable to read the current governor on CPU 0.\n"
@@ -1609,13 +1618,20 @@ function run_tests() {
     # Set the regex variable for checking the IP address format entered by the user
     ipv4_regex_check="^((25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\.){3}(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])$"
 
+    # Declare the read exit status for the IP address prompt
+    local exit_status
+
     # Prompt the user for the IP address of the other machine until a valid response is given
     while true; do
 
-        # Prompt the user for their response and read it in
+        # Prompt the user for their response and capture the read exit status
         echo -e "\n=== Configure TLS Test IP Parameters ===\n"
         usr_ip_input=""
-        if ! read -p "Please enter the $ip_request_string machine's IP address: " usr_ip_input && [ -z "$usr_ip_input" ]; then
+        read -p "Please enter the $ip_request_string machine's IP address: " usr_ip_input
+        exit_status=$?
+
+        # Ensure that the input was read in successfully
+        if [ "$exit_status" -ne 0 ] && [ -z "$usr_ip_input" ]; then
             echo "[ERROR] - Unable to read the other machine's IP address. Exiting the test." >&2
             exit 1
         fi

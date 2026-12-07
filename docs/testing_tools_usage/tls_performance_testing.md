@@ -203,7 +203,7 @@ If the default TCP ports are incompatible with the testing environment, custom p
 
 **When using custom TCP ports**, please ensure the same values are provided to both the server and client instances. Otherwise, the testing will fail.
 
-If the TLS port is unavailable when the server starts OpenSSL, or if OpenSSL exits before listening, the server reports an error and exits. If the client is still waiting for the server, press Ctrl+C in the client terminal to cancel the test.
+If the TLS port is unavailable when the server starts OpenSSL, or if OpenSSL exits before listening on that port, the server reports an error and exits. If the client is still waiting for the server, press Ctrl+C in the client terminal to cancel the test.
 
 ### Adjusting Control Signalling
 By default, the tool uses a 0.25 second delay when sending control signals between the server and client instances. This is to avoid timing issues during the control signal exchange, which can cause testing to fail.
@@ -218,7 +218,7 @@ If the default delay is unsuitable for your environment, you can either set a cu
 **Please note** that the `--control-sleep-time` flag cannot be used with the `--disable-control-sleep` flag.
 
 ### Configuring the System Performance State
-By default, standard TLS performance testing uses the current system performance settings. To set the CPU governor to `performance` and select an available CPU core for testing, run the following command.
+By default, standard TLS performance testing uses the current system performance settings. To set the CPU governor to `performance` and pin the tests to a target CPU core, run the following command.
 
 ```
 ./pqc_tls_performance_test.sh --configure-system-state
@@ -230,9 +230,9 @@ To manually choose which CPU governor and core are used for testing, pass both t
 ./pqc_tls_performance_test.sh --configure-system-state --use-custom-sys-state
 ```
 
-These flags apply to the instance that receives them. The selected core is used by the server for TLS handshakes and by the client for both TLS handshakes and OpenSSL speed tests.
+These flags apply to the instance that receives them. The server pins its TLS handshake tests to the target CPU core. The client pins both its TLS handshake and OpenSSL speed tests to its target CPU core.
 
-If configuration fails and you choose to continue, the script restores any governor settings it saved and uses the default selection to find an available CPU core.
+If configuration fails and you choose to continue, the script restores any governor settings it saved and selects the default target CPU core.
 
 When testing on a single machine, begin with the server as described in [Single Machine Testing](#single-machine-testing). If the client finds an existing governor backup, select yes when prompted to continue using the current governor and select only a CPU core. If both instances in the same project directory select the same core, the second instance selects an available alternative or asks whether to continue on the shared core. The instance that saved the original governor settings restores them when it exits.
 

@@ -151,7 +151,7 @@ function cpu_core_detector() {
 
 #-------------------------------------------------------------------------------------------------------------------------------
 function get_custom_cpu_core() {
-    # Helper function for prompting the user to select a CPU core for the tests and validating the selection against the
+    # Function for prompting the user to select a CPU core for the tests and validating the selection against the
     # CPU cores available to the current process.
 
     # Declare the local variables for storing the available CPU cores and the user's selection
@@ -161,6 +161,7 @@ function get_custom_cpu_core() {
     local first_available_core
     local last_available_core
     local user_cpu_core_choice
+    local exit_status
 
     # Get the list of CPU cores available to the current process
     available_cpu_core_list=$(awk '$1 == "Cpus_allowed_list:" { print $2; exit }' "/proc/$$/status")
@@ -177,8 +178,12 @@ function get_custom_cpu_core() {
     # Prompt the user for a CPU core to run the tests on until a valid value is selected
     while true; do
 
-        # Prompt the user for their response and read it in
-        if ! read -p "Please enter the CPU core number to run the tests on ($available_cpu_core_list): " user_cpu_core_choice && [ -z "$user_cpu_core_choice" ]; then
+        # Prompt the user for their response and capture the read status
+        read -p "Please enter the CPU core number to run the tests on ($available_cpu_core_list): " user_cpu_core_choice
+        exit_status=$?
+
+        # Ensure that the input was read in successfully
+        if [ "$exit_status" -ne 0 ] && [ -z "$user_cpu_core_choice" ]; then
             echo "[ERROR] - Unable to read the target CPU core." >&2
             exit 1
         fi
@@ -220,8 +225,9 @@ function get_custom_state_values() {
     # Output the current task to the terminal
     echo "Configuring target CPU governor state"
 
-    # Define the valid options for the CPU governor and prompt the user to select one of them
+    # Define the valid CPU governors and declare the read exit status
     local valid_governors=("performance" "powersave" "userspace" "ondemand" "conservative" "schedutil")
+    local exit_status
 
     # Prompt the user to select a CPU governor mode until a valid selection is made
     while true; do
@@ -235,8 +241,12 @@ function get_custom_state_values() {
             ((option_number++))
         done
 
-        # Prompt to select the desired CPU governor mode and read the user's selection
-        if ! read -p "Enter the CPU governor mode (1-${#valid_governors[@]}): " cpu_governor_choice && [ -z "$cpu_governor_choice" ]; then
+        # Prompt to select the desired CPU governor mode and capture the read exit status
+        read -p "Enter the CPU governor mode (1-${#valid_governors[@]}): " cpu_governor_choice
+        exit_status=$?
+
+        # Ensure that the input was read in successfully
+        if [ "$exit_status" -ne 0 ] && [ -z "$cpu_governor_choice" ]; then
             echo "[ERROR] - Unable to read the CPU governor mode." >&2
             exit 1
         fi
@@ -262,8 +272,12 @@ function get_custom_state_values() {
         echo "1) Max Speed"
         echo "2) Off"
 
-        # Prompt the user to select the desired fan speed target and read the user's selection
-        if ! read -p "Please select the desired fan speed target (1-2): " user_fan_target && [ -z "$user_fan_target" ]; then
+        # Prompt the user to select the desired fan speed target and capture the read exit status
+        read -p "Please select the desired fan speed target (1-2): " user_fan_target
+        exit_status=$?
+
+        # Ensure that the input was read in successfully
+        if [ "$exit_status" -ne 0 ] && [ -z "$user_fan_target" ]; then
             echo "[ERROR] - Unable to read the desired fan speed target." >&2
             exit 1
         fi

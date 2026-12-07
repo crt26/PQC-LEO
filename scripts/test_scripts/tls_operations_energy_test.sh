@@ -138,15 +138,20 @@ function get_user_yes_no() {
     # Helper function to prompt the user for a yes or no response. The function loops until a valid response ('y' or 'n') is 
     # provided and sets the global variable 'user_y_n_response' to 1 for 'yes' and 0 for 'no'.
 
-    # Set the local user prompt variable to what was passed to the function
+    # Store the user prompt and declare the read exit status
     local user_prompt="$1"
+    local exit_status
 
     # Get the user input for the yes or no question
     while true; do
 
-        # Clear the previous response before prompting the user
+        # Clear the previous response, prompt the user and capture the read exit status
         user_input=""
-        if ! read -p "$user_prompt (y/n): " user_input && [ -z "$user_input" ]; then
+        read -p "$user_prompt (y/n): " user_input
+        exit_status=$?
+
+        # Ensure that the input was read in successfully
+        if [ "$exit_status" -ne 0 ] && [ -z "$user_input" ]; then
             echo "[ERROR] - Unable to read a response. Exiting the test." >&2
             exit 1
         fi
@@ -529,16 +534,19 @@ function trap_handler() {
     # Clear OID env variables in the current shell.
     source "$util_scripts/oid_handler.sh" --clear-env-oids
 
-    # If the handler flag is an INT or TERM, force exit of the script is needed
+    # If the script was interrupted by SIGINT or SIGTERM, exit with the interrupt status
     if [ "$trap_handler_flag" == "interrupt" ]; then
         exit 130
     fi
 
+    # If the test completed successfully but cleanup failed, exit with the cleanup status
     if [ "$prior_exit_status" -eq 0 ] && [ "$cleanup_status" -ne 0 ]; then
         exit "$cleanup_status"
     fi
+
+    # Return the original exit status of the script
     return "$prior_exit_status"
-    
+
 }
 
 #-------------------------------------------------------------------------------------------------------------------------------

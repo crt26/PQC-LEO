@@ -64,7 +64,7 @@ Enter the number of test runs required:
 Enter a valid integer to specify how many times each test should run. A higher number of runs will increase the total testing time, especially on resource-constrained devices, but it also improves the accuracy of the resulting performance averages.
 
 ### Configuring the System Performance State
-By default, computational performance testing uses the current system performance settings. To set the CPU governor to `performance` and select an available CPU core for the speed tests, run the following command.
+By default, computational performance testing uses the current system performance settings. To set the CPU governor to `performance` and pin the speed tests to a target CPU core, run the following command.
 
 ```
 ./pqc_performance_test.sh --configure-system-state
@@ -76,9 +76,9 @@ To manually choose which CPU governor and core are used for testing, pass both t
 ./pqc_performance_test.sh --configure-system-state --use-custom-sys-state
 ```
 
-The selected CPU core is applied to the Liboqs KEM and signature speed tests. The Valgrind memory tests use the process's existing CPU affinity. If a governor backup already exists, the script reports an error before configuring the system state. The run that saves the original governor settings restores them on exit.
+The selected CPU core is applied to the Liboqs KEM and signature speed tests. The Valgrind memory tests use the process's existing CPU affinity. This is due to the fact that memory usage is not affected by CPU frequency scaling. If a governor backup already exists, the script reports an error before configuring the system state. The run that saves the original governor settings restores them on exit.
 
-If configuration fails and you choose to continue, the script restores any governor settings it saved and uses the default selection to find an available CPU core.
+If configuration fails and you choose to continue, the script restores any governor settings it saved and pins the speed tests to the default target CPU core.
 
 ## Outputted Results
 After testing completes, raw performance results are saved to the following directory:

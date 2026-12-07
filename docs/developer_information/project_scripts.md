@@ -199,9 +199,9 @@ source_code_modifier.sh "modify_openssl_src" "--user-defined-flag=1" "--user-def
 ```
 
 ### system_state_configurer.sh
-This utility script configures and restores the system's performance state for performance and energy usage testing. It configures the CPU governor and returns the selected core as `TARGET_CPU_CORE=<CORE>` for use by the testing scripts. The default configuration sets the CPU governor to `performance` and selects the first CPU core available to the current process, preferring a core other than CPU 0. In custom mode, the user can choose the governor and a core from the available CPU list.
+This utility script configures and restores the system's performance state for PQC-LEO's performance and energy usage testing. It configures the CPU governor and returns `TARGET_CPU_CORE=<CORE>` so the testing scripts can pin the benchmarks to that core. The default configuration sets the CPU governor to `performance` and selects the first CPU core available to the current process, preferring a core other than CPU 0. In custom mode, the user can choose the governor and a core from the available CPU list.
 
-Before changing the governor, the utility saves each CPU's original governor in `/tmp/.orig_cpu_governor`. If saving the backup fails, the utility exits before applying the requested settings. A backup created by a test run records its owner so the run can restore its own settings during cleanup, including if setup fails before the CPU core is validated. If restoration fails, the testing script exits with an error.
+If no backup already exists, the utility script saves the original governor for each CPU that exposes a governor control in `/tmp/.orig_cpu_governor` before applying the requested governor. If saving the backup fails, the utility script exits before applying the requested settings. A backup created by a test run records its owner so the run can restore its own settings during cleanup, including if setup fails before the CPU core is validated. If restoration fails, the calling testing script exits with an error.
 
 **Accepted Script Arguments:**
 
@@ -243,7 +243,7 @@ The script handles:
 | `--help`                   | Display the help message.                                                              |
 
 #### Speed Test Functionality <!-- omit from toc -->
-The speed test functionality benchmarks the execution time of KEM and digital signature algorithms using the Liboqs `speed_kem` and `speed_sig` tools. When system state configuration is enabled, both speed test binaries use the selected CPU core. Valgrind memory tests use the process's existing CPU affinity. Raw performance results are saved to the `test_data/up_results/computational_performance/machine_x/raw_speed_results` directory.
+The speed test functionality benchmarks the execution time of KEM and digital signature algorithms using the Liboqs `speed_kem` and `speed_sig` tools. When system state configuration is enabled, the script pins both speed test binaries to the target CPU core. Valgrind memory tests use the process's existing CPU affinity as memory usage is not affected by CPU frequency scaling. Raw performance results are saved to the `test_data/up_results/computational_performance/machine_x/raw_speed_results` directory.
 
 #### Memory Testing Functionality <!-- omit from toc -->
 Memory usage is profiled using the Liboqs `test_kem_mem` and `test_sig_mem` tools in combination with Valgrind’s Massif profiler. This setup captures detailed memory statistics for each cryptographic operation, recording values at the point of peak total memory consumption. Raw profiling data is initially stored in a temporary directory, then moved to `test_data/up_results/computational_performance/machine_x/mem_results`.

@@ -227,7 +227,7 @@ By default, the computational and TLS operations energy usage tests use a **50-b
 ```
 
 ### Custom System Performance State Configuration
-By default, the testing scripts configure the system performance state for energy usage testing by setting the CPU governor to `performance` and selecting an available CPU core. For TLS handshake energy usage testing, passing `--enable-energy-testing` enables this configuration on the client. To choose the governor and CPU core when prompted, pass `--use-custom-sys-state` to the testing script.
+By default, the testing scripts configure the system performance state for energy usage testing by setting the CPU governor to `performance` and pinning the benchmarks to a target CPU core. For TLS handshake energy usage testing, passing `--enable-energy-testing` enables this configuration on the client. To choose the governor and CPU core when prompted, pass `--use-custom-sys-state` to the testing script.
 
 An example of using this flag when launching the testing script is as follows:
 
@@ -235,7 +235,7 @@ An example of using this flag when launching the testing script is as follows:
 ./pqc_performance_energy_test.sh --use-custom-sys-state
 ```
 
-The scripts restore the governor settings saved by the run during cleanup. If system state configuration fails and you choose to continue, the script restores any settings it saved and selects an available CPU core using the default core selection.
+The scripts restore the governor settings saved by the run during cleanup. If system state configuration fails and you choose to continue, the script restores any settings it saved and selects the default target CPU core.
 
 ### Custom Control Signalling Ports
 By default, the automated testing scripts for energy usage evaluations use set UDP ports for network-based control signalling between the testing machine and the collection machine.
