@@ -28,6 +28,7 @@ To compare the size of the network data exchanged by one-way and mutually authen
 - [Advanced Testing Customisation](#advanced-testing-customisation)
   - [Customising Testing Suite TCP Ports](#customising-testing-suite-tcp-ports)
   - [Adjusting Control Signalling](#adjusting-control-signalling)
+  - [Configuring the System Performance State](#configuring-the-system-performance-state)
   - [Disabling Automatic Result Parsing](#disabling-automatic-result-parsing)
   - [Enabling Energy Usage Testing](#enabling-energy-usage-testing)
 - [Inf Result Value Occurrence Details](#inf-result-value-occurrence-details)
@@ -167,7 +168,7 @@ TLS speed results are separated into `pqc`, `hybrid`, and `classic` subdirectori
 
 > **Note:** When using multiple machines for testing, the results will only be stored on the client machine, not the server machine.
 
-When energy usage testing is enabled, these client-side performance results are not stored by default. The client configuration includes a prompt that allows the user to retain them if required. If retained, only TLS handshake results are stored and parsed because TLS speed testing is not performed in this mode. Energy usage results are stored and parsed separately on the collection machine.
+When energy usage testing is enabled, the client asks whether to store TLS handshake performance results. If selected, the client stores the handshake results and parses them by default. Energy usage results are stored and parsed separately on the collection machine.
 
 To skip automatic parsing and only output the raw test results, pass the `--disable-result-parsing` flag when launching the test script:
 
@@ -187,6 +188,7 @@ Supported customisation features include:
 
 - TCP port configuration 
 - Control Signal Behaviour
+- System Performance State Configuration
 - Disabling Automatic Result Parsing
 - Enabling Energy Usage Testing
 
@@ -201,6 +203,8 @@ If the default TCP ports are incompatible with the testing environment, custom p
 
 **When using custom TCP ports**, please ensure the same values are provided to both the server and client instances. Otherwise, the testing will fail.
 
+If the TLS port is unavailable when the server starts OpenSSL, or if OpenSSL exits before listening, the server reports an error and exits. If the client is still waiting for the server, press Ctrl+C in the client terminal to cancel the test.
+
 ### Adjusting Control Signalling
 By default, the tool uses a 0.25 second delay when sending control signals between the server and client instances. This is to avoid timing issues during the control signal exchange, which can cause testing to fail.
 
@@ -212,6 +216,25 @@ If the default delay is unsuitable for your environment, you can either set a cu
 | `--disable-control-sleep`     | Disable the control signal sleep time                    |
 
 **Please note** that the `--control-sleep-time` flag cannot be used with the `--disable-control-sleep` flag.
+
+### Configuring the System Performance State
+By default, standard TLS performance testing uses the current system performance settings. To set the CPU governor to `performance` and select an available CPU core for testing, run the following command.
+
+```
+./pqc_tls_performance_test.sh --configure-system-state
+```
+
+To manually choose which CPU governor and core are used for testing, pass both the following flags.
+
+```
+./pqc_tls_performance_test.sh --configure-system-state --use-custom-sys-state
+```
+
+These flags apply to the instance that receives them. The selected core is used by the server for TLS handshakes and by the client for both TLS handshakes and OpenSSL speed tests.
+
+If configuration fails and you choose to continue, the script restores any governor settings it saved and uses the default selection to find an available CPU core.
+
+When testing on a single machine, begin with the server as described in [Single Machine Testing](#single-machine-testing). If the client finds an existing governor backup, select yes when prompted to continue using the current governor and select only a CPU core. If both instances in the same project directory select the same core, the second instance selects an available alternative or asks whether to continue on the shared core. The instance that saved the original governor settings restores them when it exits.
 
 ### Disabling Automatic Result Parsing
 The performance testing script triggers automatic result parsing upon test completion. This behaviour can be disabled by passing the following flag at runtime:
@@ -227,7 +250,9 @@ Disabling automatic parsing may be appropriate in scenarios such as:
 - Running tests in low-resource environments
 
 ### Enabling Energy Usage Testing
-The TLS performance testing script can be configured to collect energy usage metrics during testing. This is done by passing the `--enable-energy-testing` flag when launching the script on the client machine. Please refer to the [PQC Energy Usage Testing Guide](./pqc_energy_usage_testing.md) for further details on performing TLS handshake energy usage testing.
+The TLS performance testing script can be configured to collect energy usage metrics during testing. Passing `--enable-energy-testing` when launching the script on the client machine also enables system performance state configuration. Please refer to the [PQC Energy Usage Testing Guide](./pqc_energy_usage_testing.md) for further details on performing TLS handshake energy usage testing.
+
+For client-only energy usage measurements, run the TLS client and server on separate machines. Use the loopback interface if you want the readings to include both workloads on the same machine.
 
 The TLS handshake energy usage testing functionality can be enabled by passing the following flag when launching the testing script on the client machine:
 

@@ -199,16 +199,19 @@ source_code_modifier.sh "modify_openssl_src" "--user-defined-flag=1" "--user-def
 ```
 
 ### system_state_configurer.sh
-This utility script is used for configuring and restoring the system's performance state during energy usage evaluation testing. This helps improve measurement consistency, although background processes and thermal throttling can still affect results. It supports configuring the CPU governor setting and returning a target CPU core to be used by testing binaries*. It accepts one command line argument to set the default state, set custom state values, or restore the original configuration. Based on the detected command line argument, the script will either set the system state to a default configuration optimised for testing, or it will prompt the user to input custom values for the system state configuration. When using default settings, the CPU governor is set to performance and the second CPU core is selected when available (otherwise core 0).
+This utility script configures and restores the system's performance state for performance and energy usage testing. It configures the CPU governor and returns the selected core as `TARGET_CPU_CORE=<CORE>` for use by the testing scripts. The default configuration sets the CPU governor to `performance` and selects the first CPU core available to the current process, preferring a core other than CPU 0. In custom mode, the user can choose the governor and a core from the available CPU list.
 
-**Required Command Line Arguments (one required):**
+Before changing the governor, the utility saves each CPU's original governor in `/tmp/.orig_cpu_governor`. If saving the backup fails, the utility exits before applying the requested settings. A backup created by a test run records its owner so the run can restore its own settings during cleanup, including if setup fails before the CPU core is validated. If restoration fails, the testing script exits with an error.
 
-| **Argument**    | **Functionality**                                                                           |
-|-----------------|---------------------------------------------------------------------------------------------|
-| `--set-custom`  | Set custom CPU governor and CPU core values. Fan settings are prompted for but not applied. |
-| `--set-default` | Set the system state to the default configuration optimised for testing.                    |
-| `--restore`     | Restore the saved CPU governor setting.                                                     |
-| `--help`        | Display the help message                                                                    |
+**Accepted Script Arguments:**
+
+| **Argument**    | **Functionality**                                                                                 |
+|-----------------|---------------------------------------------------------------------------------------------------|
+| `--set-custom`  | Set custom CPU governor and CPU core values. Fan settings are prompted for but not applied.       |
+| `--set-default` | Set the system state to the default configuration optimised for testing.                          |
+| `--core-only`   | Select only the CPU core. Requires `--set-default` or `--set-custom`.                             |
+| `--restore`     | Restore the saved CPU governor settings.                                                          |
+| `--help`        | Display the help message.                                                                         |
 
 * NOTE: Fan control is currently not supported in this version of PQC-LEO, but future development aims to include this functionality. In the meantime, **it is highly recommended** to set a manual fan speed to ensure consistent system thermal and power draw conditions during energy usage testing.
 
@@ -230,8 +233,17 @@ The script handles:
   
 - Automatically calling the Python parsing scripts to process the raw performance results
 
+**Accepted Script Arguments:**
+
+| **Flag**                   | **Description**                                                                        |
+|----------------------------|----------------------------------------------------------------------------------------|
+| `--configure-system-state` | Set the default CPU governor and select a CPU core for speed tests.                    |
+| `--use-custom-sys-state`   | Select a custom CPU governor and speed test core. Requires `--configure-system-state`. |
+| `--disable-result-parsing` | Disable automatic result parsing for the test suite.                                   |
+| `--help`                   | Display the help message.                                                              |
+
 #### Speed Test Functionality <!-- omit from toc -->
-The speed test functionality benchmarks the execution time of KEM and digital signature algorithms using the Liboqs `speed_kem` and `speed_sig` tools. Raw performance results are saved to the `test_data/up_results/computational_performance/machine_x/raw_speed_results` directory.
+The speed test functionality benchmarks the execution time of KEM and digital signature algorithms using the Liboqs `speed_kem` and `speed_sig` tools. When system state configuration is enabled, both speed test binaries use the selected CPU core. Valgrind memory tests use the process's existing CPU affinity. Raw performance results are saved to the `test_data/up_results/computational_performance/machine_x/raw_speed_results` directory.
 
 #### Memory Testing Functionality <!-- omit from toc -->
 Memory usage is profiled using the Liboqs `test_kem_mem` and `test_sig_mem` tools in combination with Valgrind’s Massif profiler. This setup captures detailed memory statistics for each cryptographic operation, recording values at the point of peak total memory consumption. Raw profiling data is initially stored in a temporary directory, then moved to `test_data/up_results/computational_performance/machine_x/mem_results`.
@@ -254,7 +266,9 @@ This is the main controller script for executing the full TLS performance benchm
 
 It is important to note that when conducting testing, the `pqc_tls_performance_test.sh` script will prompt the user for parameters regarding the handling of storing and managing test results if the machine or current shell has been designated as the client (depending on whether single machine or separate machine testing is being performed).
 
-Since version 0.6.0 of PQC-LEO, the controller script supports energy usage evaluation during TLS handshake benchmarking. This is currently supported on the client side of the testing suite and can be enabled by including the relevant command-line argument listed below when calling the controller script. By default, TLS handshake performance results are not stored when energy usage testing is enabled. During client configuration, however, the user can choose to store these results alongside the energy usage results. If storage is enabled, the performance results are written to the client machine and parsed without expecting TLS speed results, as TLS speed testing is skipped in this mode.
+Since version 0.6.0 of PQC-LEO, the controller script supports energy usage evaluation during TLS handshake benchmarking. When the client is launched with `--enable-energy-testing`, it asks whether to also store TLS handshake performance results on the client machine. If the user chooses to store them, the client can parse the saved handshake results. Energy testing skips TLS speed tests, and the collection machine handles energy usage result parsing separately.
+
+Energy usage testing automatically enables system state configuration. Standard TLS performance testing uses the current system settings by default. Pass `--configure-system-state` to enable configuration for the client or server instance being launched. The controller passes the selected CPU core to the handshake scripts and the client speed script. If a governor backup already exists, the user can choose to continue with the current governor and select only a CPU core.
 
 The script accepts the passing of various command-line arguments when called, which allows the user to configure components of the automated testing functionality. Please refer to the [TLS Performance Testing Instructions](../testing_tools_usage/tls_performance_testing.md) documentation file for further information on their usage.
 
@@ -270,7 +284,8 @@ The script accepts the passing of various command-line arguments when called, wh
 | `--disable-result-parsing`                   | Disable the automatic result parsing for the test suite                                                                                                             |
 | `--enable-energy-testing`                    | Enable energy testing, ensure the power measurement device is connected and configured correctly                                                                    |
 | `--use-custom-eng-control-ports`             | Enable the use of custom network control ports for energy testing control signalling (requires --enable-energy-testing to be enabled)                               |
-| `--use-custom-sys-state`                     | If performing energy testing, use custom system state values for the test instead of the default values.                                                            |
+| `--configure-system-state`                   | Set the default CPU governor and select a CPU core for TLS handshake and speed tests.                                                                               |
+| `--use-custom-sys-state`                     | Select a custom CPU governor and core. Standard testing requires `--configure-system-state`.                                                                        |
 | `--energy-baseline-duration=<TIME>`          | Set the energy baseline measurement duration in positive whole seconds (default: 60 seconds). Requires --enable-energy-testing to be enabled.                       |
 | `--custom-energy-control-reply-timeout=<MS>` | Set how long the tester waits for control replies from the collector (default: 30000 ms, `0` waits indefinitely). Requires `--enable-energy-testing` on the client. |
 | `--help`                                     | Display the help message                                                                                                                                            |
@@ -278,7 +293,7 @@ The script accepts the passing of various command-line arguments when called, wh
 ### tls_handshake_test_server.sh
 This script handles the server-side operations for the automated TLS handshake performance testing. It tests PQC and Hybrid-PQC digital signature/KEM pairings, as well as every configured classical digital signature, key-exchange-group, and ciphersuite combination. The script includes error handling and coordinates with the client to retry failed tests using control signalling. This script is intended to be called only by the `pqc_tls_performance_test.sh` script and **cannot be run manually**.
 
-If the client cancels testing, the script will stop any active OpenSSL server process and exit with an error.
+The script checks that the configured TLS port is available before starting OpenSSL. It reports an error if OpenSSL exits before listening on that port. The script stops its OpenSSL listener when it exits, including after a client abort or an interruption.
 
 ### tls_handshake_test_client.sh
 This script handles the client-side operations for the automated TLS handshake performance testing. It tests PQC and Hybrid-PQC digital signature/KEM pairings, as well as every configured classical digital signature, key-exchange-group, and ciphersuite combination. The script includes error handling and coordinates with the server to retry failed tests using control signalling. This script is intended to be called only by the `pqc_tls_performance_test.sh` script and **cannot be run manually**.

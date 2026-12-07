@@ -71,6 +71,8 @@ By default, the setup script will install the latest available versions of these
 - netcat-openbsd
 - libserialport-dev
 
+The testing scripts use `taskset`, provided by `util-linux` on Debian-based systems, to run tests on the selected CPU core. Applying a CPU governor requires Linux CPUFreq governor controls. The system state configuration utility uses `sudo` to write these settings when run as a non-root user.
+
 ## OpenSSL Compatibility for Energy Tools
 When installing the energy tools, all installation modes use the same OpenSSL selection process. The tools can use either the system OpenSSL installation or the PQC-LEO **OpenSSL 4.0.3** build. The system option requires `libssl-dev` version **3.3.0 or newer**. If this package is missing during the configuration prompts, the system option remains available because the setup script installs and validates it during the dependency installation stage. If `libssl-dev` is unavailable or still does not meet the minimum version requirement after this stage, the PQC-LEO OpenSSL build must be used. Installation modes 1–3 still require the PQC-LEO project OpenSSL independently for the OQS libraries.
 

@@ -14,7 +14,7 @@ Please ensure you have read through the information provided within the main [En
 ## Testing Tool Overview
 The automated TLS handshake energy usage testing utilises the same automation scripts that are used for standard TLS handshake testing, with additional functionality for energy usage testing. The main script responsible for conducting the TLS handshake energy usage testing is the `pqc_tls_performance_test.sh` script located in the `scripts/test_scripts` directory. The automated energy usage testing functionality is integrated into the existing TLS handshake testing when the relevant command line argument `--enable-energy-testing` is passed to the script, which enables the energy usage testing features.
 
-This testing provides insight into the energy usage of using PQC, Hybrid-PQC, and classical algorithms within the context of a TLS handshake. As part of the testing process, the script will automatically handle configuring the system state for energy usage testing, which includes setting the CPU performance to maximum and selecting a specific target CPU core. This helps improve consistency for energy usage evaluation, although background processes and thermal throttling can still affect measurements. Additionally, a **60 second** baseline energy usage reading is taken by default before the testing process begins, which serves as a reference point for evaluating the energy consumption of the cryptographic operations.
+This testing provides insight into the energy usage of using PQC, Hybrid-PQC, and classical algorithms within the context of a TLS handshake. By default, the client configures the system performance state by setting the CPU governor to `performance` and selecting an available CPU core. This helps improve consistency for energy usage evaluation, although background processes and thermal throttling can still affect measurements. Additionally, a **60 second** baseline energy usage reading is taken by default before the testing process begins, which serves as a reference point for evaluating the energy consumption of the cryptographic operations.
 
 The baseline measurement duration can be configured by passing `--energy-baseline-duration=<TIME>` alongside `--enable-energy-testing` when calling the client machine script. The specified duration must be a positive whole number of seconds. The script will report an error if the baseline duration flag is passed without energy usage testing being enabled.
 
@@ -27,7 +27,7 @@ Whilst the TLS handshake energy usage testing utilises the same testing scripts 
 
 - TLS speed testing is not performed on the client machine when energy usage testing is enabled
 
-- By default, the handshake performance results are not stored as they would be during standard TLS handshake testing. Only the energy usage metrics are collected and stored for parsing and analysis on the collection machine. The user can also store the handshake performance results by selecting yes when prompted during client machine configuration by the TLS testing automation script.
+- Energy usage metrics are collected and stored for parsing on the collection machine. The user can also store the handshake performance results by selecting yes when prompted during client machine configuration.
 
 > **Please note:** If you choose to store the handshake performance results, writing these results to disk will be included in the energy usage metrics. Keep this in mind when analysing the energy usage metrics.
 
@@ -37,6 +37,8 @@ The automated TLS handshake energy usage testing utilises the same automation sc
 It is advised that you first configure the energy meter and collection machine for energy usage testing and then configure the TLS handshake testing. Once you have reached the point of enabling the client machine for TLS handshake testing, please return to this guide to continue with enabling the energy usage testing functionality for the TLS handshake testing.
 
 Please refer to the [TLS Performance Testing Guide](../tls_performance_testing.md) for details on setting up the environment for TLS handshake testing, and refer to the [Energy Usage Testing Guide](../pqc_energy_usage_testing.md) for details on setting up the energy meter and collection machine for energy usage testing.
+
+For client-only energy usage measurements, run the TLS client and server on separate machines. Use the loopback interface if you want the readings to include both workloads on the same machine.
 
 ## Running the TLS Handshake Energy Usage Testing
 The TLS handshake energy usage testing follows the same overall process as the standard TLS handshake testing. The only additional step is to launch the energy metric collector script on the collection machine and configure it for TLS handshake energy usage testing. For the standard TLS handshake testing setup and execution steps, refer to the [TLS Performance Testing Guide](../tls_performance_testing.md).
@@ -53,6 +55,10 @@ Example command on the client machine:
 ./pqc_tls_performance_test.sh --enable-energy-testing
 ```
 
+Pass `--use-custom-sys-state` alongside `--enable-energy-testing` to choose the client governor and CPU core. To configure the server system state as well, use the options described in [Configuring the System Performance State](../tls_performance_testing.md#configuring-the-system-performance-state).
+
+> **Please note** that when the client is given an IPv4 loopback address such as `127.0.0.1`, the script warns that the energy readings will include both the client and server workloads and asks whether to continue.
+
 An example of using this flag to gather a baseline measurement for 120 seconds is as follows:
 
 ```bash
@@ -64,7 +70,7 @@ The time the client machine waits for a reply from the collector can be configur
 ## Configuring the Testing Parameters
 The testing parameters for TLS handshake energy usage testing are configured using the same general process as standard TLS handshake testing. However, some standard TLS handshake testing parameters do not apply, and additional energy usage testing parameters must be configured when the `--enable-energy-testing` flag is passed to the client-side testing script.
 
-During client configuration, the script asks whether the TLS handshake performance results should also be stored on the client machine. Selecting no retains the default energy-only behaviour. Selecting yes enables client-side storage and parsing of the handshake performance results.
+During client configuration, the script asks whether the TLS handshake performance results should also be stored on the client machine. Selecting no stores only the energy usage results on the collection machine. Selecting yes enables client-side storage and parsing of the handshake performance results.
 
 The following standard TLS performance testing parameters are handled differently when energy usage testing is enabled:
 
