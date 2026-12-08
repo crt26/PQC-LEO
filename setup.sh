@@ -508,26 +508,88 @@ function dependency_install() {
     echo "Performing Dependency Checks"
     echo -e "############################\n"
 
-    # Check for missing system packages
+    # Output the current task to the terminal and install the required system packages
     echo "Checking System Packages Dependencies..."
+
+    # Define the set of required system packages
     packages=(
         "git" "astyle" "cmake" "gcc" "ninja-build" "libssl-dev" "python3-pytest" "python3-pytest-xdist" "libserialport-dev"
-        "unzip" "xsltproc" "doxygen" "graphviz" "python3-yaml" "valgrind" "libtool" "make" "net-tools" "python3-pip" "netcat-openbsd"
+        "unzip" "xsltproc" "doxygen" "graphviz" "python3-yaml" "valgrind" "libtool" "make" "python3-pip" "netcat-openbsd"
     )
     not_installed=()
 
+    # Determine if any of the required packages are missing from the system
     for package in "${packages[@]}"; do
         if ! dpkg -s "$package" >/dev/null 2>&1; then
             not_installed+=("$package")
         fi
     done
 
-    # Install any missing packages
-    if [[ ${#not_installed[@]} -ne 0 ]]; then
-        sudo apt-get update
-        sudo apt-get install -y "${not_installed[@]}"
+    # Define the list of supported network tools set the tool available flag to default
+    local supported_net_tools=("ss" "netstat" "lsof")
+    local net_tools_package_names=("iproute2" "net-tools" "lsof")
+    local net_tool_available=0
+
+    # Determine if a networking tool for checking listening ports needs installed
+    for net_tool in "${supported_net_tools[@]}"; do
+        if command -v "$net_tool" &>/dev/null; then
+            net_tool_available=1
+            break
+        fi
+    done
+
+    # Update the apt cache if any packages will need to be installed
+    if [ "${#not_installed[@]}" -ne 0 ] || [ "$net_tool_available" -eq 0 ]; then
+        echo "Preparing to install missing system packages..."
+        sudo apt-get update || exit 1
     fi
 
+    # Ensure that the all of the required system packages are available in APT before proceeding
+    for system_package_name in "${not_installed[@]}"; do
+        if ! apt-get -s install "$system_package_name" > /dev/null 2>&1; then
+            echo -e "\n[ERROR] - The required system package $system_package_name is not available for download from APT and setup cannot proceed. This may need resolved manually"
+            exit 1
+        fi
+    done
+
+    # If none of the supported network tools are available on the system, check if they are available in apt
+    if [ $net_tool_available -ne 1 ]; then
+
+        # Loop through the network tool packages names and install the first one available in apt
+        local net_tool_in_apt=0
+        for tool_package_name in "${net_tools_package_names[@]}"; do
+
+            # Check if it is available in APT
+            if apt-get -s install "$tool_package_name" > /dev/null 2>&1; then
+                not_installed+=("$tool_package_name")
+                net_tool_in_apt=1
+                break
+            fi
+
+        done
+
+        # If not network check tool package could be found, warn the user
+        if [ $net_tool_in_apt -ne 1 ]; then
+            echo -e "\n[WARNING] - A supported network port checking tool could not be found in the APT package manager. This will prevent TLS testing from function."
+            read -p "You may need to address this issue manually, computational testing may still be performed without this. Press enter to confirm..."
+        fi
+
+    fi
+
+    # Install any missing system packages if needed
+    if [[ ${#not_installed[@]} -ne 0 ]]; then
+
+        # Attempt to install the missing packages
+        sudo apt-get install -y "${not_installed[@]}"
+        exit_status=$?
+
+        # Ensure that the install process succeeded before proceeding
+        if [ $exit_status -ne 0 ]; then
+            echo "[ERROR] - There was a failure in the APT command when attempting to install the missing system packages."
+            exit 1
+        fi
+
+    fi
 
     # Validate the system OpenSSL version now that libssl-dev should be installed (needed for building energy tools with sys OpenSSL)
     if [[ ( "$use_energy_tools" -eq 1 || "$install_type" -eq 3 ) && "$use_pqc_leo_openssl" -eq 0 ]]; then
