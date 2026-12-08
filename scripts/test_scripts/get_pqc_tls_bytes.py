@@ -13,8 +13,8 @@ are present, resolves the project root from the marker file, and sets the OpenSS
 needed for execution. Results are written to machine-specific CSV files in the TLS handshake
 bytes results directory, split by algorithm category.
 
-Custom server IP address and port number can be specified via command-line arguments. If not provided, 
-defaults of 127.0.0.1:4433 will be used. IF the specified IP address or port is invalid or unavailable, 
+Custom server IP address and port number can be specified via command-line arguments. If not provided,
+defaults of 127.0.0.1:4433 will be used. If the specified IP address or port is invalid or unavailable,
 the script will exit with an error.
 """
 
@@ -85,13 +85,6 @@ def handle_args():
             # Reject the wildcard address, the limited broadcast address, and IPv4 multicast addresses
             if args.custom_server_ip_address in ("0.0.0.0", "255.255.255.255") or 224 <= server_ip_address_bytes[0] <= 239:
                 raise ValueError(f"The provided IP address of {args.custom_server_ip_address} cannot be used as the TCP destination. Please provide a local unicast IPv4 address.")
-
-            # Check that the IP address can be bound on this machine using a temporary port
-            try:
-                with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-                    sock.bind((args.custom_server_ip_address, 0))
-            except OSError as error:
-                raise ValueError(f"The provided IP address of {args.custom_server_ip_address} cannot be bound on this machine: {error.strerror}.") from error
 
             # Set the new value indicate that custom server settings have been used
             SERVER_ADDRESS = args.custom_server_ip_address
@@ -437,9 +430,9 @@ def define_openssl_cmds(dir_paths, test_type, cert_key_paths, alg_params, auth_t
     return server_cmd, client_cmd
 
 #------------------------------------------------------------------------------------------------------------------------------
-def check_port_availability():
-    """ Helper function for checking if OpenSSL can bind to the selected IP address and TCP port. Raises a RuntimeError if
-        the address or port cannot be bound. """
+def check_port_availability(check_tcp_connection=False):
+    """ Helper function for checking if OpenSSL can bind to the selected IP address and TCP port. Can also check if the
+        endpoint accepts a TCP connection. Raises a RuntimeError if a check fails. """
 
     # Check that the selected IP address and port can be bound before starting OpenSSL
     try:
@@ -449,8 +442,15 @@ def check_port_availability():
             sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             sock.bind((SERVER_ADDRESS, SERVER_PORT))
 
+            # If starting the testing suite, check that the selected endpoint can also accept a TCP connection
+            if check_tcp_connection:
+                sock.listen(1)
+                with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as connect_sock:
+                    connect_sock.settimeout(1)
+                    connect_sock.connect((SERVER_ADDRESS, SERVER_PORT))
+
     except OSError as error:
-        raise RuntimeError(f"The OpenSSL server cannot bind to {SERVER_ENDPOINT}: {error.strerror}") from error
+        raise RuntimeError(f"The OpenSSL server cannot use {SERVER_ENDPOINT}: {error.strerror or error}") from error
 
 #------------------------------------------------------------------------------------------------------------------------------
 def process_client_results_output(results_df, client_stdout, test_metadata):
@@ -511,14 +511,14 @@ def process_client_results_output(results_df, client_stdout, test_metadata):
 def run_openssl_test(server_cmd, client_cmd):
     """ Function for running a single OpenSSL TLS handshake test using the provided s_server and s_client commands. The function
         checks that the server port is available, starts the server, runs the client after the server is ready, validates the
-        client and server output, and ensures that the server process is terminated. The captured client output is returned for 
+        client and server output, and ensures that the server process is terminated. The captured client output is returned for
         processing. """
 
     # Attempt to run the OpenSSL s_server and s_client commands for the current algorithm/authentication combination
     server_process = None
     server_stderr_file = None
     startup_timer = None
-    
+
     try:
 
         # Ensure that the port is available for use before starting the OpenSSL s_server process
@@ -760,8 +760,18 @@ def main():
         print(f"Using custom server settings for OpenSSL s_server and s_client processes:")
         print(f"Server Endpoint - {SERVER_ENDPOINT}\n")
 
-    # Setup the base environment and configure the result path for the test results
+    # Setup the base environment
     dir_paths, alg_lists = setup_base_env()
+
+    # Check that the selected endpoint can be bound and accept TCP connections before creating or replacing the results directory
+    try:
+        check_port_availability(check_tcp_connection=True)
+
+    except RuntimeError as error:
+        print(f"[ERROR] - {error}")
+        sys.exit(1)
+
+    # Configure the result path for the test results
     dir_paths = configure_result_path(dir_paths)
 
     # Run the TLS handshake bytes tests for each algorithm category and output the results to CSV files
