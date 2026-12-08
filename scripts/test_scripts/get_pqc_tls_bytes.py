@@ -12,6 +12,10 @@ Before running tests, the script checks that required key/certificate and algori
 are present, resolves the project root from the marker file, and sets the OpenSSL library path
 needed for execution. Results are written to machine-specific CSV files in the TLS handshake
 bytes results directory, split by algorithm category.
+
+Custom server IP address and port number can be specified via command-line arguments. If not provided, 
+defaults of 127.0.0.1:4433 will be used. IF the specified IP address or port is invalid or unavailable, 
+the script will exit with an error.
 """
 
 #------------------------------------------------------------------------------------------------------------------------------
@@ -383,18 +387,19 @@ def define_openssl_cmds(dir_paths, test_type, cert_key_paths, alg_params, auth_t
 
 #------------------------------------------------------------------------------------------------------------------------------
 def check_port_availability():
-    """ Helper function for checking if the specified port is available for use. If the port is already in use, a RuntimeError 
-        is raised. """
+    """ Helper function for checking if OpenSSL can bind to the selected IP address and TCP port. Raises a RuntimeError if
+        the address or port cannot be bound. """
 
-    # Open a socket and check if the specified port is available for use
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+    # Check that the selected IP address and port can be bound before starting OpenSSL
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
 
-        # Set a timeout for the socket connection attempt to avoid hanging indefinitely
-        sock.settimeout(0.25)
+            # Allow the port to be reused between consecutive handshake tests
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            sock.bind((SERVER_ADDRESS, SERVER_PORT))
 
-        # Check if the port is already in use by attempting to connect to it
-        if sock.connect_ex((SERVER_ADDRESS, SERVER_PORT)) == 0:
-            raise RuntimeError(f"Port {SERVER_PORT} is already in use, the OpenSSL s_server process cannot be started. Please ensure the port is free and try again.")
+    except OSError as error:
+        raise RuntimeError(f"The OpenSSL server cannot bind to {SERVER_ENDPOINT}: {error.strerror}") from error
 
 #------------------------------------------------------------------------------------------------------------------------------
 def process_client_results_output(results_df, client_stdout, test_metadata):
