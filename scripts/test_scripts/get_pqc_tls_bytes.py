@@ -22,6 +22,7 @@ import re
 import pandas
 import shutil
 import socket
+import argparse
 
 # Set the OpenSSL executable path variable
 openssl_bin = ""
@@ -30,6 +31,73 @@ openssl_bin = ""
 SERVER_ADDRESS = "127.0.0.1"
 SERVER_PORT = 4433
 SERVER_ENDPOINT = f"{SERVER_ADDRESS}:{SERVER_PORT}"
+
+#------------------------------------------------------------------------------------------------------------------------------
+def handle_args():
+    """ Function for handling and validating the command-line arguments for the script. Returns the parsed arguments or exits
+        if an argument is invalid. """
+
+    # Provide access to the server address, port, and endpoint variables
+    global SERVER_ADDRESS, SERVER_PORT, SERVER_ENDPOINT
+    custom_server_config = 0
+
+    # Define the argument parser and the valid options for the script
+    parser = argparse.ArgumentParser(description="PQC-LEO TLS Transmission Cost Testing")
+    parser.add_argument('--custom-server-port-number', type=int, help=f'The custom port number for the OpenSSL s_server and s_client processes (1024-65535, default: {SERVER_PORT}).')
+    parser.add_argument('--custom-server-ip-address', help=f'The custom IPv4 address for the OpenSSL s_server and s_client processes (default: {SERVER_ADDRESS}).')
+
+    # Parse the command line arguments
+    try:
+
+        # Take in the command line arguments
+        args = parser.parse_args()
+
+        # Handle configuring the target port number if a custom value should be set
+        if args.custom_server_port_number is not None:
+
+            # Ensure that the passed target port number is within a valid range
+            if args.custom_server_port_number < 1024 or args.custom_server_port_number > 65535:
+                raise ValueError(f"The provided port number of {args.custom_server_port_number} is outside the valid range (1024-65535).")
+
+            # Set the new value indicate that custom server settings have been used
+            SERVER_PORT = args.custom_server_port_number
+            custom_server_config = 1
+
+        # Handle configuring the server listening address if a custom value should be set
+        if args.custom_server_ip_address is not None:
+
+            # Ensure that the passed IP address is a valid IPv4 address
+            try:
+                server_ip_address_bytes = socket.inet_pton(socket.AF_INET, args.custom_server_ip_address)
+            except OSError as error:
+                raise ValueError(f"The provided IP address of {args.custom_server_ip_address} is not a valid IPv4 address.") from error
+
+            # Reject the wildcard address, the limited broadcast address, and IPv4 multicast addresses
+            if args.custom_server_ip_address in ("0.0.0.0", "255.255.255.255") or 224 <= server_ip_address_bytes[0] <= 239:
+                raise ValueError(f"The provided IP address of {args.custom_server_ip_address} cannot be used as the TCP destination. Please provide a local unicast IPv4 address.")
+
+            # Check that the IP address can be bound on this machine using a temporary port
+            try:
+                with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+                    sock.bind((args.custom_server_ip_address, 0))
+            except OSError as error:
+                raise ValueError(f"The provided IP address of {args.custom_server_ip_address} cannot be bound on this machine: {error.strerror}.") from error
+
+            # Set the new value indicate that custom server settings have been used
+            SERVER_ADDRESS = args.custom_server_ip_address
+            custom_server_config = 1
+
+        # Update the server settings if customs values have been set
+        if custom_server_config:
+            SERVER_ENDPOINT = f"{SERVER_ADDRESS}:{SERVER_PORT}"
+
+    except ValueError as error:
+        print(f"[ERROR] - {error}")
+        parser.print_help()
+        sys.exit(1)
+
+    # Return the parsed arguments
+    return args
 
 #------------------------------------------------------------------------------------------------------------------------------
 def setup_base_env():
@@ -594,10 +662,20 @@ def main():
     """ Main function for executing the TLS handshake byte-count test suite. Sets up the base environment, configures the 
         results directory path, runs tests for each algorithm category, and writes CSV outputs. """
 
+    # Parse the command line arguments if any have been passed
+    args = None
+    if len(sys.argv) > 1:
+        args = handle_args()
+
     # Output the welcome message to the terminal
     print("####################################################")
     print("PQC-LEO - TLS Handshake Transmission Cost Test Suite")
     print(f"####################################################\n")
+
+    # Output the target server endpoint if custom server settings have been provided
+    if args is not None and (args.custom_server_port_number is not None or args.custom_server_ip_address is not None):
+        print(f"Using custom server settings for OpenSSL s_server and s_client processes:")
+        print(f"Server Endpoint - {SERVER_ENDPOINT}\n")
 
     # Setup the base environment and configure the result path for the test results
     dir_paths, alg_lists = setup_base_env()
