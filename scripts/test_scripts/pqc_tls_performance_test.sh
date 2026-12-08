@@ -402,9 +402,9 @@ function is_port_in_use() {
         system_net_tool="ss"
         export SYSTEM_NET_TOOL="$system_net_tool"
 
-        # Grab the process ID and process name when supplying the port number
-        port_pid=$(ss -tulnp | awk -v port=":$port" '$0 ~ port {gsub(".*pid=","",$NF); gsub(",.*","",$NF); print $NF}')
-        port_process=$(ss -tulnp | awk -v port=":$port" '$0 ~ port {for (i=1; i<=NF; i++) if ($i ~ /users:\(\("/) {print $i; exit}}' | sed -E 's/users:\(\("//;s/",pid=.*//')
+        # Get the process ID and process name for an exact match of the local port
+        port_pid=$(ss -tulnp | awk -v port=":$port" '$5 ~ (port "$") {gsub(".*pid=","",$NF); gsub(",.*","",$NF); print $NF}')
+        port_process=$(ss -tulnp | awk -v port=":$port" '$5 ~ (port "$") {for (i=1; i<=NF; i++) if ($i ~ /users:\(\("/) {print $i; exit}}' | sed -E 's/users:\(\("//;s/",pid=.*//')
 
         # Determine if the port is in use based on whether a process ID is found
         if [[ -n "$port_pid" ]]; then
@@ -417,9 +417,9 @@ function is_port_in_use() {
         system_net_tool="netstat"
         export SYSTEM_NET_TOOL="$system_net_tool"
 
-        # Grab the process ID and process name when supplying the port number
-        port_pid=$(netstat -tulnp 2>/dev/null | grep ":$port" | awk '{print $7}' | cut -d'/' -f1)
-        port_process=$(netstat -tulnp 2>/dev/null | grep ":$port" | awk '{print $7}' | cut -d'/' -f2)
+        # Get the process ID and process name for an exact match of the local port
+        port_pid=$(netstat -tulnp 2>/dev/null | awk -v port=":$port" '$4 ~ (port "$") {print $7}' | cut -d'/' -f1)
+        port_process=$(netstat -tulnp 2>/dev/null | awk -v port=":$port" '$4 ~ (port "$") {print $7}' | cut -d'/' -f2)
 
         # Determine if the port is in use based on whether a process ID is found
         if [[ -n "$port_pid" ]]; then
