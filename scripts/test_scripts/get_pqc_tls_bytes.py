@@ -46,14 +46,15 @@ def handle_args():
     """ Function for handling and validating the command-line arguments for the script. Returns the parsed arguments or exits
         if an argument is invalid. """
 
-    # Provide access to the server address, port, and endpoint variables
-    global SERVER_ADDRESS, SERVER_PORT, SERVER_ENDPOINT
+    # Provide access to the server address, port, endpoint, and startup timeout variables
+    global SERVER_ADDRESS, SERVER_PORT, SERVER_ENDPOINT, SERVER_STARTUP_TIMEOUT
     custom_server_config = 0
 
     # Define the argument parser and the valid options for the script
     parser = argparse.ArgumentParser(description="PQC-LEO TLS Transmission Cost Testing")
     parser.add_argument('--custom-server-port-number', type=int, help=f'The custom port number for the OpenSSL s_server and s_client processes (1024-65535, default: {SERVER_PORT}).')
     parser.add_argument('--custom-server-ip-address', help=f'The custom IPv4 address for the OpenSSL s_server and s_client processes (default: {SERVER_ADDRESS}).')
+    parser.add_argument('--server-startup-timeout', type=int, default=SERVER_STARTUP_TIMEOUT, help=f'The maximum time in seconds to wait for the OpenSSL s_server process to report that it is ready (default: {SERVER_STARTUP_TIMEOUT}).')
 
     # Parse the command line arguments
     try:
@@ -99,6 +100,12 @@ def handle_args():
         # Update the server settings if customs values have been set
         if custom_server_config:
             SERVER_ENDPOINT = f"{SERVER_ADDRESS}:{SERVER_PORT}"
+
+        # Ensure that the passed server startup timeout is a positive number of seconds and set the new value
+        if args.server_startup_timeout < 1:
+            raise ValueError(f"The provided server startup timeout of {args.server_startup_timeout} must be at least 1 second.")
+
+        SERVER_STARTUP_TIMEOUT = args.server_startup_timeout
 
     except ValueError as error:
         print(f"[ERROR] - {error}")
