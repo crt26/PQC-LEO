@@ -413,15 +413,49 @@ function sys_state_configure() {
     local state_file="/tmp/.orig_cpu_governor"
     local state_out=""
     local exit_status=0
+    local core_only_flag=()
 
     # Determine which configuration actions to take based on the passed argument
     if [[ "$config_stage" == "test_start" ]]; then
 
-        # Set the backup owner before configuring the governor so cleanup can restore it if setup fails
-        export CPU_GOVERNOR_BACKUP_OWNER="$$-$RANDOM"
+        # Check for a saved governor setting before configuring the system state
+        if [[ -e "$state_file" || -L "$state_file" ]]; then
+
+            # Warn the user about the saved CPU governor setting
+            echo -e "\n[WARNING] - A saved CPU governor setting already exists. Another test may be using the governor or an earlier run may have left a backup."
+
+            # Read the current governor on CPU 0 and capture the exit status
+            local current_cpu_governor
+            current_cpu_governor=$(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor 2>/dev/null)
+            exit_status=$?
+
+            # Display the current governor on CPU 0 if it is accessible
+            if [ "$exit_status" -eq 0 ] && [ -n "$current_cpu_governor" ]; then
+                echo -e "[NOTICE] - CPU 0 is currently using the $current_cpu_governor governor.\n"
+            else
+                echo -e "[WARNING] - Unable to read the current governor on CPU 0.\n"
+            fi
+
+            # Prompt the user to decide whether to continue with the current CPU governor and select a CPU core for the test
+            get_user_yes_no "Do you wish to continue with the current CPU governor and select a CPU core for this test?"
+
+            # Determine whether to continue or exit based on the user's response
+            if [ "$user_y_n_response" -eq 0 ]; then
+                exit 0
+            fi
+
+            # Define the core_only_flag to indicate that only the CPU core should be set, not the governor
+            core_only_flag=(--core-only)
+
+        fi
+
+        # Set the backup owner before configuring the governor when full system state configuration is requested
+        if [ "${#core_only_flag[@]}" -eq 0 ]; then
+            export CPU_GOVERNOR_BACKUP_OWNER="$$-$RANDOM"
+        fi
 
         # Set the system state and capture the target CPU core whilst displaying the util script's prompts and messages
-        state_out="$(set -o pipefail; "$util_scripts/system_state_configurer.sh" "$sys_state_configure_flag" | tee >(cat >&2))"
+        state_out="$(set -o pipefail; "$util_scripts/system_state_configurer.sh" "$sys_state_configure_flag" "${core_only_flag[@]}" | tee >(cat >&2))"
         exit_status=$?
 
         # Check that there was no errors with setting the system state
