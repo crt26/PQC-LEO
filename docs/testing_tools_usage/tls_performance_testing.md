@@ -63,6 +63,8 @@ Please make sure your firewall allows traffic on the following ports:
 | Client Control TCP Port   | 25001                |
 | OpenSSL S_Server TCP Port | 4433                 |
 
+The TLS testing script checks port usage using `ss`, `netstat`, or `lsof`, in that order. At least one of these tools must be available on each testing machine.
+
 If the default TCP ports are unsuitable for your environment, please see the [Advanced Testing Customisation](#advanced-testing-customisation) section for further instructions on configuring custom TCP ports.
 
 ### Generating Required Certificates and Private Keys

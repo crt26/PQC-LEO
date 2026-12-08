@@ -66,10 +66,11 @@ By default, the setup script will install the latest available versions of these
 - valgrind
 - libtool
 - make
-- net-tools
 - python3-pip
 - netcat-openbsd
 - libserialport-dev
+
+TLS performance testing requires `ss`, `netstat`, or `lsof` to check network port usage. The setup script attempts to install one if none are available on the system. If APT cannot provide a supported tool, install one manually before running TLS tests. Computational tests can still be run without a port-checking tool.
 
 The testing scripts use `taskset`, provided by `util-linux` on Debian-based systems, to run tests on the selected CPU core. Applying a CPU governor requires Linux CPUFreq governor controls. The system state configuration utility uses `sudo` to write these settings when run as a non-root user.
 

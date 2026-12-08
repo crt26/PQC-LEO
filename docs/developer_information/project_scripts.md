@@ -293,7 +293,7 @@ The script accepts the passing of various command-line arguments when called, wh
 ### tls_handshake_test_server.sh
 This script handles the server-side operations for the automated TLS handshake performance testing. It tests PQC and Hybrid-PQC digital signature/KEM pairings, as well as every configured classical digital signature, key-exchange-group, and ciphersuite combination. The script includes error handling and coordinates with the client to retry failed tests using control signalling. This script is intended to be called only by the `pqc_tls_performance_test.sh` script and **cannot be run manually**.
 
-The script checks that the configured TLS port is available before starting OpenSSL. It reports an error if OpenSSL exits before listening on that port. The script stops its OpenSSL listener when it exits, including after a client abort or an interruption.
+The script uses the port-checking tool passed by the controller in `SYSTEM_NET_TOOL` to check that the configured TLS port is available before starting OpenSSL. It reports an error if OpenSSL exits before listening on that port. The script stops its OpenSSL listener when it exits, including after a client abort or an interruption.
 
 ### tls_handshake_test_client.sh
 This script handles the client-side operations for the automated TLS handshake performance testing. It tests PQC and Hybrid-PQC digital signature/KEM pairings, as well as every configured classical digital signature, key-exchange-group, and ciphersuite combination. The script includes error handling and coordinates with the server to retry failed tests using control signalling. This script is intended to be called only by the `pqc_tls_performance_test.sh` script and **cannot be run manually**.
