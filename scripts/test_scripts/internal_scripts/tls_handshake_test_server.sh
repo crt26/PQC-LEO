@@ -92,6 +92,23 @@ function setup_base_env() {
         exit 1
     fi
 
+    # Ensure that the TLS test controller script has passed a supported network tool
+    if [[ "$SYSTEM_NET_TOOL" == "ss" || "$SYSTEM_NET_TOOL" == "netstat" || "$SYSTEM_NET_TOOL" == "lsof" ]]; then
+
+        # Ensure that the selected network tool is available on the testing machine
+        if ! command -v "$SYSTEM_NET_TOOL" &>/dev/null; then
+            echo -e "\n[ERROR] - The selected port-checking tool ($SYSTEM_NET_TOOL) is unavailable." >&2
+            exit 1
+        fi
+
+    else
+
+        # Output an error message and exit if the controller has not passed a supported network tool
+        echo -e "\n[ERROR] - No supported port-checking tool was passed to the TLS server test script."
+        exit 1
+
+    fi
+
     # Ensure that the configure system state flag has been set in the environment and contains a value
     if [ -n "$SYSTEM_STATE_CONFIGURED" ]; then
 
@@ -113,6 +130,88 @@ function setup_base_env() {
     if [ "$SYSTEM_STATE_CONFIGURED" -eq 1 ]; then
         cpu_affinity=(taskset -c "$TARGET_CPU_CORE")
     fi
+
+}
+
+#-------------------------------------------------------------------------------------------------------------------------------
+function is_tls_port_listening() {
+    # Helper function for checking if the OpenSSL server is currently listening on the target TCP port. Using the network tool
+    # determined in the TLS test controller script, the function checks for an exact match of the TCP port and returns 0 if a 
+    # listener is found, or 1 if not.
+
+    # Declare the local variables for storing the listener output, lsof error output and command exit status
+    local listening_ports
+    local lsof_error
+    local exit_status
+
+    # Determine which network tool to use to check the target TCP port
+    case "$SYSTEM_NET_TOOL" in
+
+        ss)
+
+            # Get the listeners for the target TCP port and capture the exit status
+            listening_ports=$(ss -Hltn "sport = :$S_SERVER_PORT")
+            exit_status=$?
+
+            # Ensure that the ss command exited successfully
+            if [ "$exit_status" -ne 0 ]; then
+                echo -e "\n[ERROR] - The ss command failed to check the listening ports." >&2
+                exit 1
+            fi
+
+            # Return 0 if ss found a listener on the target port
+            if [ -n "$listening_ports" ]; then
+                return 0
+            fi
+
+            # Return 1 if no listener was found
+            return 1
+            ;;
+
+        netstat)
+
+            # Get the listening TCP ports from netstat and capture the exit status
+            listening_ports=$(netstat -tln)
+            exit_status=$?
+
+            # Ensure that the netstat command exited successfully
+            if [ "$exit_status" -ne 0 ]; then
+                echo -e "\n[ERROR] - The netstat command failed to check the listening ports." >&2
+                exit 1
+            fi
+
+            # Check for an exact match of the target port at the end of the local address column
+            echo "$listening_ports" | awk '{print $4}' | grep ":$S_SERVER_PORT$" > /dev/null
+            return $?
+            ;;
+
+        lsof)
+
+            # Check for a listener on the target TCP port and capture the error output and exit status
+            lsof_error=$(lsof -nP -iTCP:"$S_SERVER_PORT" -sTCP:LISTEN -t 2>&1 > /dev/null)
+            exit_status=$?
+
+            # Return 0 if lsof found a listener on the target port
+            if [ "$exit_status" -eq 0 ]; then
+                return 0
+            fi
+
+            # Return 1 if lsof found no listener and produced no error output
+            if [ "$exit_status" -eq 1 ] && [ -z "$lsof_error" ]; then
+                return 1
+            fi
+
+            # Output an error message if lsof failed to check the listening ports
+            echo -e "\n[ERROR] - The lsof command failed to check the listening ports." >&2
+
+            # Output any error message returned by lsof before exiting
+            if [ -n "$lsof_error" ]; then
+                echo "$lsof_error" >&2
+            fi
+            exit 1
+            ;;
+
+    esac
 
 }
 
@@ -424,7 +523,7 @@ function pqc_tests() {
                 fi
 
                 # Check that the TLS server port is available before starting OpenSSL
-                if netstat -tln | grep ":$S_SERVER_PORT[[:space:]]" > /dev/null; then
+                if is_tls_port_listening; then
                     echo "[ERROR] - TLS server port $S_SERVER_PORT is already in use." >&2
                     exit 1
                 fi
@@ -444,8 +543,7 @@ function pqc_tests() {
                 server_pid=$!
 
                 # Wait for the exact TCP port to be listening and ensure the server is still running
-                until netstat -tln | grep ":$S_SERVER_PORT[[:space:]]" > /dev/null &&
-                    kill -0 "$server_pid" 2>/dev/null; do
+                until is_tls_port_listening && kill -0 "$server_pid" 2>/dev/null; do
                     if ! kill -0 "$server_pid" 2>/dev/null; then
                         wait "$server_pid" 2>/dev/null
                         echo "[ERROR] - OpenSSL s_server exited before listening on port $S_SERVER_PORT." >&2
@@ -530,7 +628,7 @@ function classic_tests() {
                     fi
 
                     # Check that the TLS server port is available before starting OpenSSL
-                    if netstat -tln | grep ":$S_SERVER_PORT[[:space:]]" > /dev/null; then
+                    if is_tls_port_listening; then
                         echo "[ERROR] - TLS server port $S_SERVER_PORT is already in use." >&2
                         exit 1
                     fi
@@ -548,8 +646,7 @@ function classic_tests() {
                     server_pid=$!
 
                     # Wait for the exact TCP port to be listening and ensure the server is still running
-                    until netstat -tln | grep ":$S_SERVER_PORT[[:space:]]" > /dev/null &&
-                        kill -0 "$server_pid" 2>/dev/null; do
+                    until is_tls_port_listening && kill -0 "$server_pid" 2>/dev/null; do
                         if ! kill -0 "$server_pid" 2>/dev/null; then
                             wait "$server_pid" 2>/dev/null
                             echo "[ERROR] - OpenSSL s_server exited before listening on port $S_SERVER_PORT." >&2

@@ -398,8 +398,9 @@ function is_port_in_use() {
     # Attempt to check if the port is in use and, if so, store the process name and PID
     if command -v ss &>/dev/null; then
 
-        # Set the system network tool to ss
+        # Set the system network tool to ss and export it for use in the TLS server test script
         system_net_tool="ss"
+        export SYSTEM_NET_TOOL="$system_net_tool"
 
         # Grab the process ID and process name when supplying the port number
         port_pid=$(ss -tulnp | awk -v port=":$port" '$0 ~ port {gsub(".*pid=","",$NF); gsub(",.*","",$NF); print $NF}')
@@ -412,8 +413,9 @@ function is_port_in_use() {
 
     elif command -v netstat &>/dev/null; then
 
-        # Set the system network tool to netstat
+        # Set the system network tool to netstat and export it for use in the TLS server test script
         system_net_tool="netstat"
+        export SYSTEM_NET_TOOL="$system_net_tool"
 
         # Grab the process ID and process name when supplying the port number
         port_pid=$(netstat -tulnp 2>/dev/null | grep ":$port" | awk '{print $7}' | cut -d'/' -f1)
@@ -426,8 +428,9 @@ function is_port_in_use() {
 
     elif command -v lsof &>/dev/null; then
 
-        # Set the system network tool to lsof
+        # Set the system network tool to lsof and export it for use in the TLS server test script
         system_net_tool="lsof"
+        export SYSTEM_NET_TOOL="$system_net_tool"
 
         # Grab the process ID and process name when supplying the port number
         port_pid=$(lsof -Pi :"$port" -sTCP:LISTEN -t 2>/dev/null)
@@ -440,18 +443,9 @@ function is_port_in_use() {
 
     else
 
-        # Output a warning that no tool was found to check port usage, and get the user's response
-        echo -e "[WARNING] - No tool found to check port usage (lsof, ss, netstat)\n"
-        get_user_yes_no "Do you wish to continue without checking if the control ports are already in use?"
-
-        # Determine the next action based on the user's response
-        if [ $user_y_n_response -eq 1 ]; then
-            skip_port_check="True"
-            return 1
-        else
-            echo -e "\nExiting script..."
-            exit 1
-        fi
+        # Output an error message and exit if no supported network tool was found for checking the ports
+        echo -e "[ERROR] - No tool found to check port usage (ss, netstat, lsof). Testing cannot proceed.\n" >&2
+        exit 1
 
     fi
 
@@ -556,16 +550,15 @@ function setup_base_env() {
 
     fi
 
-    # Define the flag variables and arrays used for the port checking
-    skip_port_check="False"
+    # Define the arrays used for the port checking
     ports_to_check=("$server_control_port" "$client_control_port" "$s_server_port")
     port_names=("Server control port" "Client control port" "OpenSSL S_Server port")
 
     # Ensure that control ports are not in use by other processes in the system
     for custom_port_index in "${!ports_to_check[@]}"; do
 
-        # Check if the port is in use in the system, if the user has not chosen to skip the check due to missing tools
-        if [ "$skip_port_check" != "True" ] && is_port_in_use "${ports_to_check[$custom_port_index]}"; then
+        # Check if the port is in use in the system
+        if is_port_in_use "${ports_to_check[$custom_port_index]}"; then
 
             # Extract where the process pid is being run from for the port being checked
             process_cmdline=$(readlink -f /proc/$port_pid/cwd)
@@ -657,6 +650,7 @@ function clean_environment() {
     unset ENERGY_BASELINE_DURATION
     unset STORE_TEST_RESULTS
     unset SYSTEM_STATE_CONFIGURED
+    unset SYSTEM_NET_TOOL
 
     # Clear the TLS speed test env var if energy testing was not enabled as var was set
     if [ $enable_energy_testing -eq 0 ]; then
