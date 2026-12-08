@@ -233,7 +233,7 @@ For detailed usage instructions, please refer to:
 ### TLS Handshake Transmission Cost Testing
 This tool measures the amount of data exchanged during TLS 1.3 handshakes using PQC, Hybrid-PQC, and classical algorithm configurations. It tests every supported signing algorithm and KEM pairing for PQC and Hybrid-PQC, and every supported signing algorithm, key exchange group, and ciphersuite combination for classical TLS. Each configuration is tested using both one-way and mutual authentication and the bytes sent, bytes received, and total bytes during the handshake are recorded from the client's perspective.
 
-The test runs locally over the loopback interface and writes final CSV results directly to the `results` directory.
+By default, the test runs locally over the loopback interface and writes final CSV results directly to the `results` directory.
 
 For detailed usage instructions, please refer to:
 

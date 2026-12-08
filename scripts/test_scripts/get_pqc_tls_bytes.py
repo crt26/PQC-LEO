@@ -12,6 +12,10 @@ Before running tests, the script checks that required key/certificate and algori
 are present, resolves the project root from the marker file, and sets the OpenSSL library path
 needed for execution. Results are written to machine-specific CSV files in the TLS handshake
 bytes results directory, split by algorithm category.
+
+Custom server IP address and port number can be specified via command-line arguments. If not provided,
+defaults of 127.0.0.1:4433 will be used. If the specified IP address or port is invalid or unavailable,
+the script will exit with an error.
 """
 
 #------------------------------------------------------------------------------------------------------------------------------
@@ -22,6 +26,9 @@ import re
 import pandas
 import shutil
 import socket
+import argparse
+import threading
+import tempfile
 
 # Set the OpenSSL executable path variable
 openssl_bin = ""
@@ -30,6 +37,76 @@ openssl_bin = ""
 SERVER_ADDRESS = "127.0.0.1"
 SERVER_PORT = 4433
 SERVER_ENDPOINT = f"{SERVER_ADDRESS}:{SERVER_PORT}"
+
+# Define the maximum time in seconds to wait for the OpenSSL s_server process to report that it is ready
+SERVER_STARTUP_TIMEOUT = 10
+
+#------------------------------------------------------------------------------------------------------------------------------
+def handle_args():
+    """ Function for handling and validating the command-line arguments for the script. Returns the parsed arguments or exits
+        if an argument is invalid. """
+
+    # Provide access to the server address, port, endpoint, and startup timeout variables
+    global SERVER_ADDRESS, SERVER_PORT, SERVER_ENDPOINT, SERVER_STARTUP_TIMEOUT
+    custom_server_config = 0
+
+    # Define the argument parser and the valid options for the script
+    parser = argparse.ArgumentParser(description="PQC-LEO TLS Transmission Cost Testing")
+    parser.add_argument('--custom-server-port-number', type=int, help=f'The custom port number for the OpenSSL s_server and s_client processes (1024-65535, default: {SERVER_PORT}).')
+    parser.add_argument('--custom-server-ip-address', help=f'The custom IPv4 address for the OpenSSL s_server and s_client processes (default: {SERVER_ADDRESS}).')
+    parser.add_argument('--server-startup-timeout', type=int, default=SERVER_STARTUP_TIMEOUT, help=f'The maximum time in seconds to wait for the OpenSSL s_server process to report that it is ready (default: {SERVER_STARTUP_TIMEOUT}).')
+
+    # Parse the command line arguments
+    try:
+
+        # Take in the command line arguments
+        args = parser.parse_args()
+
+        # Handle configuring the target port number if a custom value should be set
+        if args.custom_server_port_number is not None:
+
+            # Ensure that the passed target port number is within a valid range
+            if args.custom_server_port_number < 1024 or args.custom_server_port_number > 65535:
+                raise ValueError(f"The provided port number of {args.custom_server_port_number} is outside the valid range (1024-65535).")
+
+            # Set the new value indicate that custom server settings have been used
+            SERVER_PORT = args.custom_server_port_number
+            custom_server_config = 1
+
+        # Handle configuring the server listening address if a custom value should be set
+        if args.custom_server_ip_address is not None:
+
+            # Ensure that the passed IP address is a valid IPv4 address
+            try:
+                server_ip_address_bytes = socket.inet_pton(socket.AF_INET, args.custom_server_ip_address)
+            except OSError as error:
+                raise ValueError(f"The provided IP address of {args.custom_server_ip_address} is not a valid IPv4 address.") from error
+
+            # Reject the wildcard address, the limited broadcast address, and IPv4 multicast addresses
+            if args.custom_server_ip_address in ("0.0.0.0", "255.255.255.255") or 224 <= server_ip_address_bytes[0] <= 239:
+                raise ValueError(f"The provided IP address of {args.custom_server_ip_address} cannot be used as the TCP destination. Please provide a local unicast IPv4 address.")
+
+            # Set the new value indicate that custom server settings have been used
+            SERVER_ADDRESS = args.custom_server_ip_address
+            custom_server_config = 1
+
+        # Update the server settings if customs values have been set
+        if custom_server_config:
+            SERVER_ENDPOINT = f"{SERVER_ADDRESS}:{SERVER_PORT}"
+
+        # Ensure that the passed server startup timeout is a positive number of seconds and set the new value
+        if args.server_startup_timeout < 1:
+            raise ValueError(f"The provided server startup timeout of {args.server_startup_timeout} must be at least 1 second.")
+
+        SERVER_STARTUP_TIMEOUT = args.server_startup_timeout
+
+    except ValueError as error:
+        print(f"[ERROR] - {error}")
+        parser.print_help()
+        sys.exit(1)
+
+    # Return the parsed arguments
+    return args
 
 #------------------------------------------------------------------------------------------------------------------------------
 def setup_base_env():
@@ -109,6 +186,28 @@ def setup_base_env():
     # Define the global openssl_bin path
     openssl_bin = os.path.join(dir_paths["openssl_path"], "bin", "openssl")
 
+    # Ensure that the OpenSSL binary is present and executable
+    if not os.access(openssl_bin, os.X_OK):
+        print("[ERROR] - The OpenSSL binary is missing or not executable, please run the 'setup.sh' script")
+        sys.exit(1)
+
+    # Ensure that the OQS provider library directory are present
+    oqs_provider_lib_dir = os.path.join(dir_paths["oqs_provider_path"], "lib")
+    if not os.path.isdir(oqs_provider_lib_dir):
+        print("[ERROR] - The OQS provider library directory is missing, please run the 'setup.sh' script")
+        sys.exit(1)
+
+    # Load the OQS provider library using the OpenSSL binary and capture the output
+    provider_check_result = subprocess.run(
+        [openssl_bin, "list", "-providers", "-provider-path", oqs_provider_lib_dir, "-provider", "default", "-provider", "oqsprovider"],
+        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, check=False
+    )
+
+    # Check the exit status to ensure that the OQS provider library can be loaded into OpenSSL
+    if provider_check_result.returncode != 0 or "oqsprovider" not in provider_check_result.stdout:
+        print(f"[ERROR] - The OQS provider library could not be loaded by OpenSSL:\n{provider_check_result.stderr}")
+        sys.exit(1)
+
     # Define the algorithm-list dictionaries for each PQC, Hybrid-PQC, and classical algorithm category
     alg_lists = {}
     alg_list_paths = {
@@ -131,6 +230,21 @@ def setup_base_env():
         with open(list_path, "r") as alg_file:
             for line in alg_file:
                 alg_lists[alg_cat].append(line.strip())
+
+        # Ensure that the generated algorithm list is not empty
+        if not any(alg_lists[alg_cat]):
+            print(f"[ERROR] - The algorithm list file {list_path} is empty, please ensure it contains the algorithms to test")
+            sys.exit(1)
+
+    # Loop through each algorithm category to ensure that the required certificate and key files are present for each signature algorithm
+    for alg_category in ["pqc", "hybrid", "classic"]:
+        for current_sig in alg_lists[f"{alg_category}_sig"]:
+            for file_suffix in ["CA.crt", "server.crt", "server.key", "client.crt", "client.key"]:
+
+                # Check that the current file is present
+                if not os.path.isfile(os.path.join(dir_paths[f"{alg_category}_keys_dir"], f"{current_sig}_{file_suffix}")):
+                    print(f"[ERROR] - The {file_suffix} file for the {current_sig} signature algorithm is missing, please re-run the 'tls_generate_keys.sh' script")
+                    sys.exit(1)
 
     # Return the directory paths and algorithm lists
     return dir_paths, alg_lists
@@ -264,6 +378,7 @@ def define_openssl_cmds(dir_paths, test_type, cert_key_paths, alg_params, auth_t
         "-cert", cert_key_paths["server_cert"],
         "-key", cert_key_paths["server_key"],
         "-www",
+        "-naccept", "1",
         "-tls1_3",
         "-groups", alg_params[1],
         "-accept", SERVER_ENDPOINT
@@ -278,6 +393,7 @@ def define_openssl_cmds(dir_paths, test_type, cert_key_paths, alg_params, auth_t
         "-tls1_3",
         "-groups", alg_params[1],
         "-CAfile", cert_key_paths["CA_cert"],
+        "-verify_return_error",
         "-showcerts"
     ]
 
@@ -314,19 +430,27 @@ def define_openssl_cmds(dir_paths, test_type, cert_key_paths, alg_params, auth_t
     return server_cmd, client_cmd
 
 #------------------------------------------------------------------------------------------------------------------------------
-def check_port_availability():
-    """ Helper function for checking if the specified port is available for use. If the port is already in use, a RuntimeError 
-        is raised. """
+def check_port_availability(check_tcp_connection=False):
+    """ Helper function for checking if OpenSSL can bind to the selected IP address and TCP port. Can also check if the
+        endpoint accepts a TCP connection. Raises a RuntimeError if a check fails. """
 
-    # Open a socket and check if the specified port is available for use
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+    # Check that the selected IP address and port can be bound before starting OpenSSL
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
 
-        # Set a timeout for the socket connection attempt to avoid hanging indefinitely
-        sock.settimeout(0.25)
+            # Allow the port to be reused between consecutive handshake tests
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            sock.bind((SERVER_ADDRESS, SERVER_PORT))
 
-        # Check if the port is already in use by attempting to connect to it
-        if sock.connect_ex((SERVER_ADDRESS, SERVER_PORT)) == 0:
-            raise RuntimeError(f"Port {SERVER_PORT} is already in use, the OpenSSL s_server process cannot be started. Please ensure the port is free and try again.")
+            # If starting the testing suite, check that the selected endpoint can also accept a TCP connection
+            if check_tcp_connection:
+                sock.listen(1)
+                with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as connect_sock:
+                    connect_sock.settimeout(1)
+                    connect_sock.connect((SERVER_ADDRESS, SERVER_PORT))
+
+    except OSError as error:
+        raise RuntimeError(f"The OpenSSL server cannot use {SERVER_ENDPOINT}: {error.strerror or error}") from error
 
 #------------------------------------------------------------------------------------------------------------------------------
 def process_client_results_output(results_df, client_stdout, test_metadata):
@@ -387,18 +511,26 @@ def process_client_results_output(results_df, client_stdout, test_metadata):
 def run_openssl_test(server_cmd, client_cmd):
     """ Function for running a single OpenSSL TLS handshake test using the provided s_server and s_client commands. The function
         checks that the server port is available, starts the server, runs the client after the server is ready, validates the
-        client output, and ensures that the server process is terminated. The captured client output is returned for 
+        client and server output, and ensures that the server process is terminated. The captured client output is returned for
         processing. """
 
     # Attempt to run the OpenSSL s_server and s_client commands for the current algorithm/authentication combination
     server_process = None
+    server_stderr_file = None
+    startup_timer = None
+
     try:
 
         # Ensure that the port is available for use before starting the OpenSSL s_server process
         check_port_availability()
 
-        # Start the OpenSSL s_server process and give it time to initialize before running the s_client command
-        server_process = subprocess.Popen(server_cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        # Start the OpenSSL s_server process, writing its stderr to a temporary file so that it can be checked after the handshake
+        server_stderr_file = tempfile.TemporaryFile(mode="w+")
+        server_process = subprocess.Popen(server_cmd, stdout=subprocess.PIPE, stderr=server_stderr_file, text=True)
+
+        # Kill the server if it has not reported that it is ready in time, which causes the readline below to return EOF
+        startup_timer = threading.Timer(SERVER_STARTUP_TIMEOUT, server_process.kill)
+        startup_timer.start()
 
         # Wait for the server ACCEPT message to appear in the server's stdout before proceeding with the client connection
         while True:
@@ -412,7 +544,11 @@ def run_openssl_test(server_cmd, client_cmd):
 
             # Check if the server process has terminated unexpectedly
             if line == "" and server_process.poll() is not None:
-                raise RuntimeError(f"Server failed to start:\n{server_process.stderr.read()}")
+                server_stderr_file.seek(0)
+                raise RuntimeError(f"Server failed to start or did not become ready within {SERVER_STARTUP_TIMEOUT} seconds:\n{server_stderr_file.read()}")
+
+        # Stop the startup timer now that the server is ready so that it cannot interrupt the client handshake
+        startup_timer.cancel()
             
         # Run the OpenSSL s_client command and capture its output
         client_result = subprocess.run(client_cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, check=False)
@@ -427,7 +563,24 @@ def run_openssl_test(server_cmd, client_cmd):
         if not client_stdout:
             raise RuntimeError("No output was received from the client process, indicating a potential handshake failure.")
 
+        # Wait for the server to finish handling the connection so that its output is complete
+        try:
+            server_process.wait(timeout=5)
+
+        except subprocess.TimeoutExpired:
+            raise RuntimeError("The server did not finish handling the client connection after the handshake.")
+
+        # Ensure that the server did not report any certificate verification errors
+        server_stderr_file.seek(0)
+        server_stderr = server_stderr_file.read()
+        if "verify error" in server_stderr:
+            raise RuntimeError(f"The server reported a certificate verification error:\n{server_stderr}")
+
     finally:
+
+        # Stop the server startup timer if it is still running
+        if startup_timer is not None:
+            startup_timer.cancel()
 
         # Terminate the OpenSSL s_server process if it is running
         if server_process is not None:
@@ -443,6 +596,10 @@ def run_openssl_test(server_cmd, client_cmd):
             except subprocess.TimeoutExpired:
                 server_process.kill()
                 server_process.wait()
+
+        # Close the temporary file holding the server's stderr output
+        if server_stderr_file is not None:
+            server_stderr_file.close()
 
     # Return the client output for further processing
     return client_stdout
@@ -485,12 +642,6 @@ def run_tests(dir_paths, alg_lists):
                 "client_cert": os.path.join(dir_paths[f"{alg_category}_keys_dir"], f"{current_sig}_client.crt"),
                 "client_key": os.path.join(dir_paths[f"{alg_category}_keys_dir"], f"{current_sig}_client.key")
             }
-
-            # Ensure each of these files are present before proceeding
-            for file_type, file_path in cert_key_paths.items():
-                if not os.path.isfile(file_path):
-                    print(f"[ERROR] - The {file_type} file for the {current_sig} signature algorithm is missing, please re-run the 'tls_generate_keys.sh' script")
-                    sys.exit(1)
 
             # Determine which set of testing loops must be performed based on the algorithm category
             if alg_category == "pqc" or alg_category == "hybrid":
@@ -594,13 +745,33 @@ def main():
     """ Main function for executing the TLS handshake byte-count test suite. Sets up the base environment, configures the 
         results directory path, runs tests for each algorithm category, and writes CSV outputs. """
 
+    # Parse the command line arguments if any have been passed
+    args = None
+    if len(sys.argv) > 1:
+        args = handle_args()
+
     # Output the welcome message to the terminal
     print("####################################################")
     print("PQC-LEO - TLS Handshake Transmission Cost Test Suite")
     print(f"####################################################\n")
 
-    # Setup the base environment and configure the result path for the test results
+    # Output the target server endpoint if custom server settings have been provided
+    if args is not None and (args.custom_server_port_number is not None or args.custom_server_ip_address is not None):
+        print(f"Using custom server settings for OpenSSL s_server and s_client processes:")
+        print(f"Server Endpoint - {SERVER_ENDPOINT}\n")
+
+    # Setup the base environment
     dir_paths, alg_lists = setup_base_env()
+
+    # Check that the selected endpoint can be bound and accept TCP connections before creating or replacing the results directory
+    try:
+        check_port_availability(check_tcp_connection=True)
+
+    except RuntimeError as error:
+        print(f"[ERROR] - {error}")
+        sys.exit(1)
+
+    # Configure the result path for the test results
     dir_paths = configure_result_path(dir_paths)
 
     # Run the TLS handshake bytes tests for each algorithm category and output the results to CSV files
