@@ -136,7 +136,7 @@ function setup_base_env() {
 #-------------------------------------------------------------------------------------------------------------------------------
 function is_tls_port_listening() {
     # Helper function for checking if the OpenSSL server is currently listening on the target TCP port. Using the network tool
-    # determined in the TLS test controller script, the function checks for an exact match of the TCP port and returns 0 if a 
+    # determined in the TLS test controller script, the function checks for an exact match of the TCP port and returns 0 if a
     # listener is found, or 1 if not.
 
     # Declare the local variables for storing the listener output, lsof error output and command exit status
