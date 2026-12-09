@@ -68,6 +68,9 @@ function setup_base_env() {
     control_sender="$energy_collector_path/build/bin/control_sender"
     communication_flags=($COMMUNICATION_FLAGS)
 
+    # Define the memory-backed directory used for the s_time error output during energy testing
+    energy_s_time_error_dir="/dev/shm"
+
     # Declare global test flags
     test_type=0 #0=pqc, 1=hybrid, 2=classic
 
@@ -130,6 +133,11 @@ function abort_energy_testing() {
 
     # Disable signal traps during cleanup
     trap - INT TERM
+
+    # Remove the temporary s_time error output file if it exists
+    if [[ -n "$s_time_error_file" && -f "$s_time_error_file" ]]; then
+        rm -f "$s_time_error_file"
+    fi
 
     # Abort the collector session and notify the TLS server
     "$control_sender" --abort-testing "${communication_flags[@]}"
@@ -613,8 +621,8 @@ function pqc_tests() {
                             # Perform both new and reuse session ID testing if energy testing is enabled
                             for session_id in "${session_id_types[@]}"; do
 
-                                # Create a temporary file for the s_time error output
-                                s_time_error_file=$(mktemp) || {
+                                # Create a temporary file in memory for the s_time error output
+                                s_time_error_file=$(mktemp -p "$energy_s_time_error_dir") || {
                                     echo "[ERROR] - Failed to create a temporary file for the s_time error output."
                                     abort_energy_testing 1
                                 }
@@ -645,12 +653,18 @@ function pqc_tests() {
 
                                 # Run the OpenSSL s_time process, store the output in memory if results are being saved, and grab the exit code
                                 if [ "$STORE_TEST_RESULTS" -eq 1 ]; then
+
+                                    # Hold the s_time output in memory until the energy measurement has finished
                                     s_time_output=$("${s_time_cmd[@]}" 2>"$s_time_error_file")
                                     session_exit_code=$?
+
                                 else
+
+                                    # Discard the s_time output as the handshake results are not being stored
                                     s_time_output=""
                                     "${s_time_cmd[@]}" > /dev/null 2>"$s_time_error_file"
                                     session_exit_code=$?
+
                                 fi
 
                                 # Stop energy collection before checking the s_time result
@@ -666,10 +680,19 @@ function pqc_tests() {
 
                                 # Write the stored s_time output to the results file now that the energy measurement has finished
                                 if [ "$STORE_TEST_RESULTS" -eq 1 ]; then
+
+                                    # Abort the testing if the results could not be written to the output file
                                     if ! printf '%s\n' "$s_time_output" >> "$output_path"; then
                                         echo "[ERROR] - Failed to write the TLS handshake results to $output_path, aborting testing"
                                         abort_energy_testing 1
                                     fi
+
+                                    # Flush the results file to disk so the deferred write does not land in a later measurement
+                                    if ! sync -d -- "$output_path"; then
+                                        echo "[ERROR] - Failed to flush the TLS handshake results to $output_path, aborting testing"
+                                        abort_energy_testing 1
+                                    fi
+
                                 fi
 
                             done
@@ -824,8 +847,8 @@ function classic_tests() {
                             # Perform both new and reuse session ID testing if energy testing is enabled
                             for session_id in "${session_id_types[@]}"; do
 
-                                # Create a temporary file for the s_time error output
-                                s_time_error_file=$(mktemp) || {
+                                # Create a temporary file in memory for the s_time error output
+                                s_time_error_file=$(mktemp -p "$energy_s_time_error_dir") || {
                                     echo "[ERROR] - Failed to create a temporary file for the s_time error output."
                                     abort_energy_testing 1
                                 }
@@ -854,12 +877,18 @@ function classic_tests() {
 
                                 # Run the OpenSSL s_time process, store the output in memory if results are being saved, and grab the exit code
                                 if [ "$STORE_TEST_RESULTS" -eq 1 ]; then
+
+                                    # Hold the s_time output in memory until the energy measurement has finished
                                     s_time_output=$("${s_time_cmd[@]}" 2>"$s_time_error_file")
                                     session_exit_code=$?
+
                                 else
+
+                                    # Discard the s_time output as the handshake results are not being stored
                                     s_time_output=""
                                     "${s_time_cmd[@]}" > /dev/null 2>"$s_time_error_file"
                                     session_exit_code=$?
+
                                 fi
 
                                 # Stop energy collection before checking the s_time result
@@ -875,10 +904,19 @@ function classic_tests() {
 
                                 # Write the stored s_time output to the results file now that the energy measurement has finished
                                 if [ "$STORE_TEST_RESULTS" -eq 1 ]; then
+
+                                    # Abort the testing if the results could not be written to the output file
                                     if ! printf '%s\n' "$s_time_output" >> "$output_path"; then
                                         echo "[ERROR] - Failed to write the TLS handshake results to $output_path, aborting testing"
                                         abort_energy_testing 1
                                     fi
+
+                                    # Flush the results file to disk so the deferred write does not land in a later measurement
+                                    if ! sync -d -- "$output_path"; then
+                                        echo "[ERROR] - Failed to flush the TLS handshake results to $output_path, aborting testing"
+                                        abort_energy_testing 1
+                                    fi
+
                                 fi
 
                             done
@@ -955,6 +993,19 @@ function tls_client_test_entrypoint() {
         trap 'abort_energy_testing 130' INT
         trap 'abort_energy_testing 143' TERM
 
+        # Determine the filesystem type of the s_time error output directory
+        error_dir_fs_type=$(stat -f -c %T "$energy_s_time_error_dir" 2>/dev/null)
+
+        # Ensure that the s_time error output directory is a writeable tmpfs mount so no disk writes occur during the measurements
+        if [[ ! -d "$energy_s_time_error_dir" || ! -w "$energy_s_time_error_dir" || "$error_dir_fs_type" != "tmpfs" ]]; then
+
+            # Output an error message to the terminal and abort the energy testing
+            echo "[ERROR] - $energy_s_time_error_dir is not a writable tmpfs mount, which is required to keep disk writes out of the energy measurements"
+            abort_energy_testing 1
+
+        fi
+
+        # Perform the baseline energy measurement
         echo -e "Gathering baseline energy measurement (${ENERGY_BASELINE_DURATION:-60} seconds)...\n"
         get_baseline
         echo -e "Baseline energy measurement complete\n"
