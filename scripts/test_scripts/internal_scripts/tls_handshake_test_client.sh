@@ -831,7 +831,7 @@ function classic_tests() {
                                 -time "$TIME_NUM" \
                                 -verify 1 \
                                 -ciphersuites "$ciphersuite" \
-                                >> "$output_path" 2>"$s_time_error_file"
+                                > "$output_path" 2>"$s_time_error_file"
                             attempt_exit_code=$?
 
                             # Check the process result and stderr output, then remove the temporary file
