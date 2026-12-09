@@ -564,16 +564,9 @@ function pqc_tests() {
                     # Set the output filename based on the current combination and run
                     output_name="tls_handshake_${run_num}_${sig_name}_${kem}.txt"
 
-                    # Define the output file path based on various env flags and test type
-                    if [ "$ENABLE_ENERGY_TESTING" -eq 0 ]; then
+                    # Define the output file path, which is only used when the handshake results are being stored
+                    if [ "$ENABLE_ENERGY_TESTING" -eq 0 ] || [ "$STORE_TEST_RESULTS" -eq 1 ]; then
                         output_path="$handshake_dir/$output_name"
-
-                    elif [ "$ENABLE_ENERGY_TESTING" -eq 1 ] && [ "$STORE_TEST_RESULTS" -eq 0 ]; then
-                        output_path="/dev/null"
-                    
-                    elif [ "$ENABLE_ENERGY_TESTING" -eq 1 ] && [ "$STORE_TEST_RESULTS" -eq 1 ]; then
-                        output_path="$handshake_dir/$output_name"
-                    
                     fi
 
                     # Reset the fail counter
@@ -667,6 +660,7 @@ function pqc_tests() {
 
                                 # Abort the session if the workload failed
                                 if ! check_s_time_errors "$session_exit_code" "$s_time_error_file"; then
+                                    echo "[ERROR] - s_time process failed for session type: $session_id, aborting testing"
                                     abort_energy_testing 1
                                 fi
 
@@ -783,16 +777,9 @@ function classic_tests() {
                         
                     fi
 
-                    # Define the output file path based on various env flags and test type
-                    if [ "$ENABLE_ENERGY_TESTING" -eq 0 ]; then
+                    # Define the output file path, which is only used when the handshake results are being stored
+                    if [ "$ENABLE_ENERGY_TESTING" -eq 0 ] || [ "$STORE_TEST_RESULTS" -eq 1 ]; then
                         output_path="$CLASSIC_HANDSHAKE/$output_name"
-
-                    elif [ "$ENABLE_ENERGY_TESTING" -eq 1 ] && [ "$STORE_TEST_RESULTS" -eq 0 ]; then
-                        output_path="/dev/null"
-
-                    elif [ "$ENABLE_ENERGY_TESTING" -eq 1 ] && [ "$STORE_TEST_RESULTS" -eq 1 ]; then
-                        output_path="$CLASSIC_HANDSHAKE/$output_name"
-
                     fi
 
                     # Reset the fail counter
@@ -863,7 +850,7 @@ function classic_tests() {
                                     -P "$ENERGY_POLL_RATE" \
                                     "${communication_flags[@]}"
                                 exit_code=$?
-                                check_energy_controller_exit_code $exit_code "START" $s_time_error_file
+                                check_energy_controller_exit_code "$exit_code" "START" "$s_time_error_file"
 
                                 # Run the OpenSSL s_time process, store the output in memory if results are being saved, and grab the exit code
                                 if [ "$STORE_TEST_RESULTS" -eq 1 ]; then
