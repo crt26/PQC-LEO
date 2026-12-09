@@ -24,6 +24,7 @@ It provides overviews of each script’s purpose, functionality, and any relevan
   - [serial\_port\_selector.py](#serial_port_selectorpy)
   - [source\_code\_modifier.sh](#source_code_modifiersh)
   - [system\_state\_configurer.sh](#system_state_configurersh)
+  - [cpu\_governor\_lock\_controller.sh](#cpu_governor_lock_controllersh)
 - [Automated Computational Performance Testing Scripts](#automated-computational-performance-testing-scripts)
   - [pqc\_performance\_test.sh](#pqc_performance_testsh)
 - [Automated TLS Performance Testing Scripts](#automated-tls-performance-testing-scripts)
@@ -58,6 +59,7 @@ The project utility scripts include the following:
 - serial_port_selector.py
 - source_code_modifier.sh
 - system_state_configurer.sh
+- cpu_governor_lock_controller.sh
 
 ### setup.sh
 This script automates the full environment setup required to run the PQC benchmarking tools. It provides setup options for computational performance, TLS performance, TLS handshake transmission cost, and energy usage testing, and handles all necessary system configuration and dependency installation. Transmission cost testing uses the components installed by the TLS setup modes.
@@ -201,7 +203,9 @@ source_code_modifier.sh "modify_openssl_src" "--user-defined-flag=1" "--user-def
 ### system_state_configurer.sh
 This utility script configures and restores the system's performance state for PQC-LEO's performance and energy usage testing. It configures the CPU governor and returns `TARGET_CPU_CORE=<CORE>` so the testing scripts can pin the benchmarks to that core. The default configuration sets the CPU governor to `performance` and selects the first CPU core available to the current process, preferring a core other than CPU 0. In custom mode, the user can choose the governor and a core from the available CPU list.
 
-If no backup already exists, the utility script saves the original governor for each CPU that exposes a governor control in `/tmp/.orig_cpu_governor` before applying the requested governor. If saving the backup fails, the utility script exits before applying the requested settings. A backup created by a test run records its owner so the run can restore its own settings during cleanup, including if setup fails before the CPU core is validated. If restoration fails, the calling testing script exits with an error.
+The utility uses the shared CPU governor lock when changing or restoring the governor. If another test holds the lock, the utility exits with an error. The `--core-only` option can still be used to select a CPU core.
+
+Before applying the requested governor, the utility saves the original governor for each CPU that exposes a governor control in `/tmp/.orig_cpu_governor`. If a backup already exists or cannot be saved, the utility exits before applying the requested settings. A backup created by a test run records its owner so the run can restore its own settings during cleanup, including if setup fails before the CPU core is validated. If restoration fails, the backup is kept for recovery and the calling testing script exits with an error.
 
 **Accepted Script Arguments:**
 
@@ -214,6 +218,20 @@ If no backup already exists, the utility script saves the original governor for 
 | `--help`        | Display the help message.                                                                         |
 
 * NOTE: Fan control is currently not supported in this version of PQC-LEO, but future development aims to include this functionality. In the meantime, **it is highly recommended** to set a manual fan speed to ensure consistent system thermal and power draw conditions during energy usage testing.
+
+#### Restoring Saved CPU Governor Settings <!-- omit from toc -->
+The test that saved the original governor settings restores them during cleanup. If that test has stopped and a backup remains in `/tmp/.orig_cpu_governor`, later tests can select a CPU core but cannot change the governor until the backup is recovered.
+
+Once no test holds the CPU governor lock, run the following command from the project root using the account that created the backup or an administrator account with access to it.
+
+```
+bash scripts/utility_scripts/system_state_configurer.sh --restore
+```
+
+The utility removes the backup after restoring the saved settings successfully. The lock file can remain in `/tmp` and will be reused by later tests.
+
+### cpu_governor_lock_controller.sh
+This internal utility is sourced by the testing scripts and system state configurer. It uses `flock` with `/tmp/.orig_cpu_governor.lock` to coordinate governor changes on the same machine, including tests launched under different user accounts. The testing scripts acquire the lock before checking the backup and release it after attempting to restore the governor.
 
 ## Automated Computational Performance Testing Scripts
 The computational performance testing suite benchmarks standalone PQC cryptographic operations for CPU and peak memory usage. It currently uses the Liboqs library and its testing tools to evaluate all supported KEM and digital signature algorithms. It is provided through a singular automation script which handles CPU and memory performance testing for PQC schemes. It is designed to be run interactively, prompting the user for test parameters such as the machine-ID to be assigned to the results and the number of test iterations.
@@ -246,7 +264,7 @@ The script handles:
 The speed test functionality benchmarks the execution time of KEM and digital signature algorithms using the Liboqs `speed_kem` and `speed_sig` tools. When system state configuration is enabled, the script pins both speed test binaries to the target CPU core. Valgrind memory tests use the process's existing CPU affinity as memory usage is not affected by CPU frequency scaling. Raw performance results are saved to the `test_data/up_results/computational_performance/machine_x/raw_speed_results` directory.
 
 #### Memory Testing Functionality <!-- omit from toc -->
-Memory usage is profiled using the Liboqs `test_kem_mem` and `test_sig_mem` tools in combination with Valgrind’s Massif profiler. This setup captures detailed memory statistics for each cryptographic operation, recording values at the point of peak total memory consumption. Raw profiling data is initially stored in a temporary directory, then moved to `test_data/up_results/computational_performance/machine_x/mem_results`.
+Memory usage is profiled using the Liboqs `test_kem_mem` and `test_sig_mem` tools in combination with Valgrind’s Massif profiler. This setup captures detailed memory statistics for each cryptographic operation, recording values at the point of peak total memory consumption. Each script instance uses its own temporary directory for raw profiling data and Liboqs intermediate files. The formatted memory results are saved to `test_data/up_results/computational_performance/machine_x/mem_results`.
 
 All results are saved in the `test_data/up_results/computational_performance/machine_x` directory, where x corresponds to the assigned machine ID. By default, these raw performance results will be parsed using the Python parsing scripts included within this project.
 
@@ -268,7 +286,7 @@ It is important to note that when conducting testing, the `pqc_tls_performance_t
 
 Since version 0.6.0 of PQC-LEO, the controller script supports energy usage evaluation during TLS handshake benchmarking. When the client is launched with `--enable-energy-testing`, it asks whether to also store TLS handshake performance results on the client machine. If the user chooses to store them, the client can parse the saved handshake results. Energy testing skips TLS speed tests, and the collection machine handles energy usage result parsing separately.
 
-Energy usage testing automatically enables system state configuration. Standard TLS performance testing uses the current system settings by default. Pass `--configure-system-state` to enable configuration for the client or server instance being launched. The controller passes the selected CPU core to the handshake scripts and the client speed script. If a governor backup already exists, the user can choose to continue with the current governor and select only a CPU core.
+Energy usage testing automatically enables system state configuration. Standard TLS performance testing uses the current system settings by default. Pass `--configure-system-state` to enable configuration for the client or server instance being launched. The controller passes the selected CPU core to the handshake scripts and the client speed script. If another test holds the CPU governor lock or a backup remains from an earlier run, the user can choose to continue with CPU core selection only.
 
 The script accepts the passing of various command-line arguments when called, which allows the user to configure components of the automated testing functionality. Please refer to the [TLS Performance Testing Instructions](../testing_tools_usage/tls_performance_testing.md) documentation file for further information on their usage.
 
@@ -371,7 +389,7 @@ If the setup process sets that the energy tools should use the PQC-LEO OpenSSL b
 ### tls_operations_energy_test.sh
 This controller script provides automation for TLS operations energy usage benchmarking. It measures the energy usage of PQC, Hybrid-PQC, and classical cryptographic operations performed directly through OpenSSL commands. The script tests key generation, encapsulation, and decapsulation for supported PQC/Hybrid-PQC KEMs; key generation, signing, and verification for PQC/Hybrid-PQC and classical signatures; and key generation and shared-secret derivation for classical key-exchange algorithms. It communicates with the collector device around each operation window, configures the system performance state through `system_state_configurer.sh`, and uses `oid_handler.sh` for PQC algorithms that require custom OID environment mappings. The script accepts command-line flags for custom system-state configuration and custom network control ports, and restores the system state on completion or interruption.
 
-If testing fails or is interrupted during collection, the script will attempt to cancel the collection session during cleanup.
+Each script instance stores temporary keys and intermediate files in its own directory and removes it during cleanup. If testing fails or is interrupted during collection, the script will attempt to cancel the collection session during cleanup.
 
 **Accepted Script Arguments:**
 

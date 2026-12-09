@@ -236,7 +236,9 @@ These flags apply to the instance that receives them. The server pins its TLS ha
 
 If configuration fails and you choose to continue, the script restores any governor settings it saved and selects the default target CPU core.
 
-When testing on a single machine, begin with the server as described in [Single Machine Testing](#single-machine-testing). If the client finds an existing governor backup, select yes when prompted to continue using the current governor and select only a CPU core. If both instances in the same project directory select the same core, the second instance selects an available alternative or asks whether to continue on the shared core. The instance that saved the original governor settings restores them when it exits.
+When testing on a single machine, begin with the server as described in [Single Machine Testing](#single-machine-testing). If the server holds the CPU governor lock, select yes when prompted on the client to continue with CPU core selection only. The server may restore the governor while the client is still running. If both instances in the same project directory select the same core, the second instance selects an available alternative or asks whether to continue on the shared core.
+
+The script also offers CPU core selection only if a saved governor backup remains from an earlier run. For details on recovering the backup, see [Restoring Saved CPU Governor Settings](../developer_information/project_scripts.md#restoring-saved-cpu-governor-settings).
 
 ### Disabling Automatic Result Parsing
 The performance testing script triggers automatic result parsing upon test completion. This behaviour can be disabled by passing the following flag at runtime:

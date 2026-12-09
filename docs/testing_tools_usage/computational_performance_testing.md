@@ -76,7 +76,9 @@ To manually choose which CPU governor and core are used for testing, pass both t
 ./pqc_performance_test.sh --configure-system-state --use-custom-sys-state
 ```
 
-The selected CPU core is applied to the Liboqs KEM and signature speed tests. The Valgrind memory tests use the process's existing CPU affinity. This is due to the fact that memory usage is not affected by CPU frequency scaling. If a governor backup already exists, the script reports an error before configuring the system state. The run that saves the original governor settings restores them on exit.
+The selected CPU core is applied to the Liboqs KEM and signature speed tests. The Valgrind memory tests use the process's existing CPU affinity. This is due to the fact that memory usage is not affected by CPU frequency scaling.
+
+If another test holds the CPU governor lock or a saved governor backup remains from an earlier run, the script shows the current governor if available and asks whether to continue with CPU core selection only or exit. The run holding the lock may restore the governor while the core-only test is still running. For details on recovering a leftover backup, see [Restoring Saved CPU Governor Settings](../developer_information/project_scripts.md#restoring-saved-cpu-governor-settings).
 
 If configuration fails and you choose to continue, the script restores any governor settings it saved and pins the speed tests to the default target CPU core.
 

@@ -1354,7 +1354,7 @@ function sys_state_configure() {
 
             # Output the reason that the CPU governor cannot be configured to the user
             if [ "$governor_skip_reason" == "lock" ]; then
-                echo -e "\n[WARNING] - Another test is currently configuring the CPU governor, so it cannot be configured for this test."
+                echo -e "\n[WARNING] - The CPU governor lock is already held, so the governor cannot be configured for this test."
                 echo -e "[WARNING] - The other test may restore the original governor while this test is still running."
 
             else
