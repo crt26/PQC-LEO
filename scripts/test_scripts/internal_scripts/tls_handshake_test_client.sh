@@ -626,6 +626,20 @@ function pqc_tests() {
                                     abort_energy_testing 1
                                 }
 
+                                # Define the OpenSSL s_time command with the current test parameters
+                                s_time_cmd=(
+                                    "${cpu_affinity[@]}" "$openssl_cmd"
+                                    s_time
+                                    -connect "${SERVER_IP}:${S_SERVER_PORT}"
+                                    -CAfile  "$cert_file"
+                                    -time    "$TIME_NUM"
+                                    -verify  1
+                                    -provider-path "$provider_path"
+                                    -provider default
+                                    -provider oqsprovider
+                                    "-${session_id}"
+                                )
+
                                 # Send control signal to energy collector to get ready for a new test
                                 "$control_sender" -s \
                                     -T "tls_handshake_${session_id}" \
@@ -636,19 +650,15 @@ function pqc_tests() {
                                 exit_code=$?
                                 check_energy_controller_exit_code "$exit_code" "START" "$s_time_error_file"
 
-                                # Run the OpenSSL s_time process with the current test parameters and grab the exit code
-                                "${cpu_affinity[@]}" "$openssl_cmd" \
-                                    s_time \
-                                    -connect "${SERVER_IP}:${S_SERVER_PORT}" \
-                                    -CAfile  "$cert_file" \
-                                    -time    "$TIME_NUM" \
-                                    -verify  1 \
-                                    -provider-path "$provider_path" \
-                                    -provider default \
-                                    -provider oqsprovider \
-                                    "-${session_id}" \
-                                    >> "$output_path" 2>"$s_time_error_file"
-                                session_exit_code=$?
+                                # Run the OpenSSL s_time process, store the output in memory if results are being saved, and grab the exit code
+                                if [ "$STORE_TEST_RESULTS" -eq 1 ]; then
+                                    s_time_output=$("${s_time_cmd[@]}" 2>"$s_time_error_file")
+                                    session_exit_code=$?
+                                else
+                                    s_time_output=""
+                                    "${s_time_cmd[@]}" > /dev/null 2>"$s_time_error_file"
+                                    session_exit_code=$?
+                                fi
 
                                 # Stop energy collection before checking the s_time result
                                 "$control_sender" -t "${communication_flags[@]}"
@@ -658,6 +668,14 @@ function pqc_tests() {
                                 # Abort the session if the workload failed
                                 if ! check_s_time_errors "$session_exit_code" "$s_time_error_file"; then
                                     abort_energy_testing 1
+                                fi
+
+                                # Write the stored s_time output to the results file now that the energy measurement has finished
+                                if [ "$STORE_TEST_RESULTS" -eq 1 ]; then
+                                    if ! printf '%s\n' "$s_time_output" >> "$output_path"; then
+                                        echo "[ERROR] - Failed to write the TLS handshake results to $output_path, aborting testing"
+                                        abort_energy_testing 1
+                                    fi
                                 fi
 
                             done
@@ -825,6 +843,18 @@ function classic_tests() {
                                     abort_energy_testing 1
                                 }
 
+                                # Define the OpenSSL s_time command with the current test parameters
+                                s_time_cmd=(
+                                    "${cpu_affinity[@]}" "$openssl_cmd"
+                                    s_time
+                                    -connect "${SERVER_IP}:${S_SERVER_PORT}"
+                                    -CAfile "$classic_cert_file"
+                                    -time "$TIME_NUM"
+                                    -verify 1
+                                    -ciphersuites "$ciphersuite"
+                                    "-${session_id}"
+                                )
+
                                 # Wait for READY before running OpenSSL s_time
                                 "$control_sender" -s \
                                     -T "tls_handshake_${session_id}" \
@@ -835,17 +865,15 @@ function classic_tests() {
                                 exit_code=$?
                                 check_energy_controller_exit_code $exit_code "START" $s_time_error_file
 
-                                # Run the OpenSSL s_time process with the current test parameters and grab the exit code
-                                "${cpu_affinity[@]}" "$openssl_cmd" \
-                                    s_time \
-                                    -connect "${SERVER_IP}:${S_SERVER_PORT}" \
-                                    -CAfile "$classic_cert_file" \
-                                    -time "$TIME_NUM" \
-                                    -verify 1 \
-                                    -ciphersuites "$ciphersuite" \
-                                    "-${session_id}" \
-                                    >> "$output_path" 2>"$s_time_error_file"
-                                session_exit_code=$?
+                                # Run the OpenSSL s_time process, store the output in memory if results are being saved, and grab the exit code
+                                if [ "$STORE_TEST_RESULTS" -eq 1 ]; then
+                                    s_time_output=$("${s_time_cmd[@]}" 2>"$s_time_error_file")
+                                    session_exit_code=$?
+                                else
+                                    s_time_output=""
+                                    "${s_time_cmd[@]}" > /dev/null 2>"$s_time_error_file"
+                                    session_exit_code=$?
+                                fi
 
                                 # Stop energy collection before checking the s_time result
                                 "$control_sender" -t "${communication_flags[@]}"
@@ -856,6 +884,14 @@ function classic_tests() {
                                 if ! check_s_time_errors "$session_exit_code" "$s_time_error_file"; then
                                     echo "[ERROR] - s_time process failed for session type: $session_id, aborting testing"
                                     abort_energy_testing 1
+                                fi
+
+                                # Write the stored s_time output to the results file now that the energy measurement has finished
+                                if [ "$STORE_TEST_RESULTS" -eq 1 ]; then
+                                    if ! printf '%s\n' "$s_time_output" >> "$output_path"; then
+                                        echo "[ERROR] - Failed to write the TLS handshake results to $output_path, aborting testing"
+                                        abort_energy_testing 1
+                                    fi
                                 fi
 
                             done
