@@ -124,7 +124,7 @@ function acquire_cpu_governor_lock() {
 
 #-------------------------------------------------------------------------------------------------------------------------------
 function release_cpu_governor_lock() {
-    # Function for releasing the shared CPU governor lock that is used by all of the testing scripts that configure the CPU 
+    # Function for releasing the shared CPU governor lock that is used by all of the testing scripts that configure the CPU
     # governor. The function will only release the lock if this test is currently holding it.
 
     # Release the lock if this test is currently holding it
@@ -140,9 +140,9 @@ function release_cpu_governor_lock() {
 
 #-------------------------------------------------------------------------------------------------------------------------------
 function cpu_governor_lock_entrypoint() {
-    # Main entry point for the CPU governor lock controller utility script. This function is responsible for orchestrating the 
-    # execution of the script by first ensuring that it has been sourced and parsing the command line arguments, and then calling 
-    # the relevant lock function based on the detected arguments. The function returns the status of the lock function that was 
+    # Main entry point for the CPU governor lock controller utility script. This function is responsible for orchestrating the
+    # execution of the script by first ensuring that it has been sourced and parsing the command line arguments, and then calling
+    # the relevant lock function based on the detected arguments. The function returns the status of the lock function that was
     # called.
 
     # Check for the help option and output the help message if it is detected

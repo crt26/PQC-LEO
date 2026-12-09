@@ -418,7 +418,7 @@ function sys_state_configure() {
             source "$util_scripts/cpu_governor_lock_controller.sh" --release
             echo -e "\n"
             return 0
-            
+
         fi
 
         # Restore the CPU frequency scaling governor to the original setting
