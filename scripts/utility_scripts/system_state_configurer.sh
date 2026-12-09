@@ -19,6 +19,8 @@
 configure_type=""
 configure_value_type=""
 core_only=0
+cpu_governor_lock_held=0 # flag used by the CPU governor lock controller for whether this script is holding the lock (0 = no, 1 = yes)
+util_scripts_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # Define the default values for the system states
 cpu_governor_mode="performance"
@@ -355,6 +357,13 @@ function set_cpu_freq() {
                 return 1
             fi
 
+            # Ensure that there is no saved governor setting from an earlier test, the backup is kept for recovery
+            if [[ -e "$cpu_governor_backup_path" || -L "$cpu_governor_backup_path" ]]; then
+                echo "[ERROR] - A saved CPU governor setting already exists at $cpu_governor_backup_path, the CPU governor has not been changed." >&2
+                echo "[NOTICE] - Use the --restore flag to recover the original CPU governor setting before configuring it again." >&2
+                exit 1
+            fi
+
             # Save the original governor for each CPU if there is no existing backup
             if [[ ! -e "$cpu_governor_backup_path" ]]; then
 
@@ -515,6 +524,9 @@ function sys_state_modifier_entrypoint() {
     # Declare the system state configure function fail flags
     cpu_gov_set_fail=0
     fan_control_set_fail=0
+    lock_controller="$util_scripts_dir/cpu_governor_lock_controller.sh"
+    lock_taken=0
+    final_status=0
 
     # Ensure that arguments have been passed to the script and parse them
     if [[ $# -gt 0 ]]; then
@@ -529,6 +541,24 @@ function sys_state_modifier_entrypoint() {
     if [[ "$core_only" -eq 1 && "$configure_type" != "set" ]]; then
         echo "[ERROR] - The --core-only flag requires --set-default or --set-custom."
         exit 1
+    fi
+
+    # Take the shared CPU governor lock before prompting for values if the CPU governor will be changed or restored
+    if [[ "$configure_type" == "restore" || ( "$configure_type" == "set" && "$core_only" -eq 0 ) ]]; then
+
+        # Ensure that the lock controller script is available before the CPU governor is changed or restored
+        if [[ ! -f "$lock_controller" || ! -r "$lock_controller" ]]; then
+            echo "[ERROR] - CPU governor lock controller script not found or not readable at $lock_controller, please check the project files and try again." >&2
+            exit 1
+        fi
+
+        # Take the shared lock without waiting, the controller returns 1 if another test is holding it
+        if ! source "$lock_controller" --acquire; then
+            echo "[ERROR] - Another test is currently configuring the CPU governor, so it cannot be changed or restored right now." >&2
+            exit 1
+        fi
+        lock_taken=1
+
     fi
 
     # Get the custom values from the user based on the configuration flags
@@ -576,9 +606,18 @@ function sys_state_modifier_entrypoint() {
 
     elif [[ "$configure_type" == "restore" ]]; then
         set_cpu_freq "cpu_governor_restore"
+        final_status=$?
 
         # TO-DO add fan control restoration function call here when implemented
     fi
+
+    # Release the shared CPU governor lock if it was taken, a lock inherited from a calling test script is left held
+    if [[ "$lock_taken" -eq 1 ]]; then
+        source "$lock_controller" --release
+    fi
+
+    # Return the status of the restore so a failed restoration is reported to the calling script
+    exit "$final_status"
 
 }
 sys_state_modifier_entrypoint "$@"

@@ -298,15 +298,39 @@ function sys_state_configure() {
     local state_out=""
     local exit_status=0
     local core_only_flag=()
+    local governor_skip_reason=""
 
     # Determine which configuration actions to take based on the passed argument
     if [[ "$config_stage" == "test_start" ]]; then
 
-        # Check for a saved governor setting before configuring the system state
-        if [[ -e "$state_file" || -L "$state_file" ]]; then
+        # Set traps before the lock is taken or the state is changed so cleanup runs even if configuration exits early
+        trap 'trap_handler "exit"' EXIT
+        trap 'trap_handler "interrupt"' INT TERM
 
-            # Warn the user about the saved CPU governor setting
-            echo -e "\n[WARNING] - A saved CPU governor setting already exists. Another test may be using the governor or an earlier run may have left a backup."
+        # Take control of the shared CPU governor lock to prevent other tests from changing the CPU governor while this test is running
+        if ! source "$util_scripts/cpu_governor_lock_controller.sh" --acquire; then
+            governor_skip_reason="lock"
+        fi
+
+        # Check for a saved governor setting from an earlier test and release the lock if one is found
+        if [ -z "$governor_skip_reason" ] && [[ -e "$state_file" || -L "$state_file" ]]; then
+            source "$util_scripts/cpu_governor_lock_controller.sh" --release
+            governor_skip_reason="backup"
+        fi
+
+        # Check if the CPU governor cannot be configured due to another test holding the lock or an existing saved governor setting
+        if [ -n "$governor_skip_reason" ]; then
+
+            # Output the reason that the CPU governor cannot be configured to the user
+            if [ "$governor_skip_reason" == "lock" ]; then
+                echo -e "\n[WARNING] - Another test is currently configuring the CPU governor, so it cannot be configured for this test."
+                echo -e "[WARNING] - The other test may restore the original governor while this test is still running."
+
+            else
+                echo -e "\n[WARNING] - A saved CPU governor setting from an earlier test already exists at $state_file, so the CPU governor cannot be configured for this test."
+                echo -e "[NOTICE] - The saved setting has been kept so it can be recovered using the system state configurer utility with the --restore flag."
+
+            fi
 
             # Read the current governor on CPU 0 and capture the exit status
             local current_cpu_governor
@@ -332,10 +356,6 @@ function sys_state_configure() {
             core_only_flag=(--core-only)
 
         fi
-
-        # Set traps before state changes so cleanup runs even if configuration exits early
-        trap 'trap_handler "exit"' EXIT
-        trap 'trap_handler "interrupt"' INT TERM
 
         # Set the backup owner before configuring the governor when full system state configuration is requested
         if [ "${#core_only_flag[@]}" -eq 0 ]; then
@@ -366,6 +386,7 @@ function sys_state_configure() {
                 # Output the warning and select an available CPU core using the default settings
                 echo -e "Continuing with the test, but results may be inaccurate due to incorrect system state configuration.\n"
                 CPU_GOVERNOR_BACKUP_OWNER=""
+                source "$util_scripts/cpu_governor_lock_controller.sh" --release
                 state_out=$("$util_scripts/system_state_configurer.sh" --set-default --core-only) || exit 1
 
             else
@@ -392,13 +413,20 @@ function sys_state_configure() {
 
         # Skip restore if this test did not request a governor change
         if [ -z "$CPU_GOVERNOR_BACKUP_OWNER" ]; then
+
+            # Release the shared CPU governor lock if this test is still holding it
+            source "$util_scripts/cpu_governor_lock_controller.sh" --release
             echo -e "\n"
             return 0
+            
         fi
 
         # Restore the CPU frequency scaling governor to the original setting
         "$util_scripts/system_state_configurer.sh" --restore
         restore_status=$?
+
+        # Release the shared CPU governor lock now that the restore has been attempted
+        source "$util_scripts/cpu_governor_lock_controller.sh" --release
 
         # Check if the restore was successful, if not output an error message and return a non-zero exit status
         if [ $restore_status -ne 0 ]; then
@@ -455,6 +483,14 @@ function setup_base_env() {
     test_scripts_path="$root_dir/scripts/test_scripts"
     util_scripts="$root_dir/scripts/utility_scripts"
     parsing_scripts="$root_dir/scripts/parsing_scripts"
+
+    # Ensure that the CPU governor lock controller script is present if the system state is being configured
+    if [ "$configure_sys_state" -eq 1 ]; then
+        if [ ! -f "$util_scripts/cpu_governor_lock_controller.sh" ] || [ ! -r "$util_scripts/cpu_governor_lock_controller.sh" ]; then
+            echo -e "[ERROR] - CPU governor lock controller script not found or not readable at $util_scripts/cpu_governor_lock_controller.sh, please check the project files and try again."
+            exit 1
+        fi
+    fi
 
     # Declare the internal test script path variables
     result_parser_script="$parsing_scripts/parse_results.py"
@@ -982,6 +1018,7 @@ function main() {
     use_custom_sys_state=0
     sys_state_configure_flag="--set-default"
     CPU_GOVERNOR_BACKUP_OWNER=""
+    cpu_governor_lock_held=0
     trap_cleanup_done=0
 
     # Parse the command line arguments passed to the script, if any
