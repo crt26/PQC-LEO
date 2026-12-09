@@ -19,6 +19,7 @@ CPU_GOVERNOR_BACKUP_OWNER=""
 cpu_governor_lock_held=0 # flag for whether this test is holding the shared CPU governor lock (0 = no, 1 = yes)
 trap_cleanup_done=0
 collector_needs_cleanup=0
+temp_test_storage=""
 energy_baseline_duration=60
 signing_message_length=50
 control_reply_timeout_ms=""
@@ -297,15 +298,6 @@ function setup_env() {
     openssl_path="$libs_dir/openssl_4.0.3"
     provider_path="$libs_dir/oqs_provider/lib"
     provider_flags="-provider-path $provider_path -provider default -provider oqsprovider"
-
-    # Define the temp cert/key storage directory path
-    temp_test_storage="$tmp_dir/energy_test_certs"
-
-    # Ensure that the temp cert/key storage directory is present and empty
-    if [[ -d "$temp_test_storage" ]]; then
-        rm -rf "$temp_test_storage"
-    fi
-    mkdir -p "$temp_test_storage"
 
     # Define path to energy testing util scripts
     energy_collector_path="$libs_dir/energy_collector"
@@ -1640,6 +1632,17 @@ function main() {
 
     # Get the test options from the user 
     get_test_options
+
+    # Create a temporary cert/key storage directory for this test
+    mkdir -p "$tmp_dir"
+    temp_test_storage=$(mktemp -d "$tmp_dir/energy_test_certs.XXXXXX")
+    exit_status=$?
+
+    # Ensure that the temporary storage directory was created successfully
+    if [ $exit_status -ne 0 ]; then
+        echo "[ERROR] - Failed to create the temporary cert/key storage directory." >&2
+        exit 1
+    fi
 
     # Output the current task to the terminal
     echo "-------------------------"
