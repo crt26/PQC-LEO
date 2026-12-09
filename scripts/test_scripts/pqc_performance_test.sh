@@ -297,25 +297,73 @@ function sys_state_configure() {
     local state_file="/tmp/.orig_cpu_governor"
     local state_out=""
     local exit_status=0
+    local core_only_flag=()
+    local governor_skip_reason=""
 
     # Determine which configuration actions to take based on the passed argument
     if [[ "$config_stage" == "test_start" ]]; then
 
-        # Check that there is no saved governor state from another test before installing the traps
-        if [[ -e "$state_file" || -L "$state_file" ]]; then
-            echo "[ERROR] - A saved CPU governor setting already exists at $state_file." >&2
-            exit 1
-        fi
-
-        # Set traps before state changes so cleanup runs even if configuration exits early
+        # Set traps before the lock is taken or the state is changed so cleanup runs even if configuration exits early
         trap 'trap_handler "exit"' EXIT
         trap 'trap_handler "interrupt"' INT TERM
 
-        # Set the backup owner before configuring the governor so cleanup can restore it if setup fails
-        export CPU_GOVERNOR_BACKUP_OWNER="$$-$RANDOM"
+        # Take control of the shared CPU governor lock to prevent other tests from changing the CPU governor while this test is running
+        if ! source "$util_scripts/cpu_governor_lock_controller.sh" --acquire; then
+            governor_skip_reason="lock"
+        fi
+
+        # Check for a saved governor setting from an earlier test and release the lock if one is found
+        if [ -z "$governor_skip_reason" ] && [[ -e "$state_file" || -L "$state_file" ]]; then
+            source "$util_scripts/cpu_governor_lock_controller.sh" --release
+            governor_skip_reason="backup"
+        fi
+
+        # Check if the CPU governor cannot be configured due to another test holding the lock or an existing saved governor setting
+        if [ -n "$governor_skip_reason" ]; then
+
+            # Output the reason that the CPU governor cannot be configured to the user
+            if [ "$governor_skip_reason" == "lock" ]; then
+                echo -e "\n[WARNING] - Another test is currently configuring the CPU governor, so it cannot be configured for this test."
+                echo -e "[WARNING] - The other test may restore the original governor while this test is still running."
+
+            else
+                echo -e "\n[WARNING] - A saved CPU governor setting from an earlier test already exists at $state_file, so the CPU governor cannot be configured for this test."
+                echo -e "[NOTICE] - The saved setting has been kept so it can be recovered using the system state configurer utility with the --restore flag."
+
+            fi
+
+            # Read the current governor on CPU 0 and capture the exit status
+            local current_cpu_governor
+            current_cpu_governor=$(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor 2>/dev/null)
+            exit_status=$?
+
+            # Display the current governor on CPU 0 if it is accessible
+            if [ "$exit_status" -eq 0 ] && [ -n "$current_cpu_governor" ]; then
+                echo -e "[NOTICE] - CPU 0 is currently using the $current_cpu_governor governor.\n"
+            else
+                echo -e "[WARNING] - Unable to read the current governor on CPU 0.\n"
+            fi
+
+            # Prompt the user to decide whether to continue with the current CPU governor and select a CPU core for the test
+            get_user_yes_no "Do you wish to continue with the current CPU governor and select a CPU core for this test?"
+
+            # Determine whether to continue or exit based on the user's response
+            if [ "$user_y_n_response" -eq 0 ]; then
+                exit 0
+            fi
+
+            # Define the core_only_flag to indicate that only the CPU core should be set, not the governor
+            core_only_flag=(--core-only)
+
+        fi
+
+        # Set the backup owner before configuring the governor when full system state configuration is requested
+        if [ "${#core_only_flag[@]}" -eq 0 ]; then
+            export CPU_GOVERNOR_BACKUP_OWNER="$$-$RANDOM"
+        fi
 
         # Set the system state and capture the target CPU core whilst displaying the util script's prompts and messages
-        state_out="$(set -o pipefail; "$util_scripts/system_state_configurer.sh" "$sys_state_configure_flag" | tee >(cat >&2))"
+        state_out="$(set -o pipefail; "$util_scripts/system_state_configurer.sh" "$sys_state_configure_flag" "${core_only_flag[@]}" | tee >(cat >&2))"
         exit_status=$?
 
         # Check that there were no errors with setting the system state
@@ -338,6 +386,7 @@ function sys_state_configure() {
                 # Output the warning and select an available CPU core using the default settings
                 echo -e "Continuing with the test, but results may be inaccurate due to incorrect system state configuration.\n"
                 CPU_GOVERNOR_BACKUP_OWNER=""
+                source "$util_scripts/cpu_governor_lock_controller.sh" --release
                 state_out=$("$util_scripts/system_state_configurer.sh" --set-default --core-only) || exit 1
 
             else
@@ -364,13 +413,20 @@ function sys_state_configure() {
 
         # Skip restore if this test did not request a governor change
         if [ -z "$CPU_GOVERNOR_BACKUP_OWNER" ]; then
+
+            # Release the shared CPU governor lock if this test is still holding it
+            source "$util_scripts/cpu_governor_lock_controller.sh" --release
             echo -e "\n"
             return 0
+
         fi
 
         # Restore the CPU frequency scaling governor to the original setting
         "$util_scripts/system_state_configurer.sh" --restore
         restore_status=$?
+
+        # Release the shared CPU governor lock now that the restore has been attempted
+        source "$util_scripts/cpu_governor_lock_controller.sh" --release
 
         # Check if the restore was successful, if not output an error message and return a non-zero exit status
         if [ $restore_status -ne 0 ]; then
@@ -427,6 +483,14 @@ function setup_base_env() {
     test_scripts_path="$root_dir/scripts/test_scripts"
     util_scripts="$root_dir/scripts/utility_scripts"
     parsing_scripts="$root_dir/scripts/parsing_scripts"
+
+    # Ensure that the CPU governor lock controller script is present if the system state is being configured
+    if [ "$configure_sys_state" -eq 1 ]; then
+        if [ ! -f "$util_scripts/cpu_governor_lock_controller.sh" ] || [ ! -r "$util_scripts/cpu_governor_lock_controller.sh" ]; then
+            echo -e "[ERROR] - CPU governor lock controller script not found or not readable at $util_scripts/cpu_governor_lock_controller.sh, please check the project files and try again."
+            exit 1
+        fi
+    fi
 
     # Declare the internal test script path variables
     result_parser_script="$parsing_scripts/parse_results.py"
@@ -723,11 +787,6 @@ function setup_test_suite() {
     op_kem=("Keygen" "Encaps" "Decaps")
     op_sig=("Keygen" "Sign" "Verify")
 
-    # Create the temp memory results directories for storing Valgrind operation files
-    mem_tmp_dir="$tmp_dir/mem_test_tmp"
-    rm -rf "$mem_tmp_dir/"
-    mkdir -p "$mem_tmp_dir"
-
 }
 
 #-------------------------------------------------------------------------------------------------------------------------------
@@ -792,9 +851,29 @@ function mem_tests() {
     echo -e "Performing PQC Memory Tests"
     echo -e "###########################\n"
 
-    # Ensure the temp memory results directories are present
-    if [ -d "$test_scripts_path/tmp/" ]; then
-        rm -rf "$test_scripts_path/tmp/"
+    # Create a temporary directory for this test's Valgrind output and intermediate files
+    mkdir -p "$tmp_dir"
+    mem_tmp_dir=$(mktemp -d "$tmp_dir/mem_test_tmp.XXXXXX")
+    exit_status=$?
+
+    # Ensure that the temporary memory test directory was created successfully
+    if [ $exit_status -ne 0 ]; then
+        echo "[ERROR] - Failed to create the temporary memory test directory." >&2
+        exit 1
+    fi
+
+    # Clean up this test's temporary files when the memory tests exit
+    trap 'rm -rf -- "$mem_tmp_dir"' EXIT
+    trap 'exit 130' INT TERM
+
+    # Run the memory test binaries from this directory so their temporary files stay with this test
+    cd "$mem_tmp_dir"
+    exit_status=$?
+
+    # Ensure that the script was able to change to the temporary memory test directory successfully
+    if [ $exit_status -ne 0 ]; then
+        echo "[ERROR] - Failed to change to the temporary memory test directory." >&2
+        exit 1
     fi
 
     # Perform the Liboqs memory performance testing for the specified number of runs
@@ -834,7 +913,7 @@ function mem_tests() {
             done
 
             # Clear the temp memory results directory before the next test
-            rm -rf "$test_scripts_path/tmp/"
+            rm -rf "$mem_tmp_dir/tmp/"
 
         done
 
@@ -869,20 +948,11 @@ function mem_tests() {
             done
 
             # Clear the temp memory results directory before the next test
-            rm -rf "$test_scripts_path/tmp/"
+            rm -rf "$mem_tmp_dir/tmp/"
 
         done
 
-        # Clean up the temp memory results directory
-        rm -rf $mem_tmp_dir
-        rm -rf "$test_scripts_path/tmp"
-        mkdir -p "$mem_tmp_dir"
-
     done
-
-    # Perform the final clean up of the Liboqs memory test temp dirs
-    rm -rf $mem_tmp_dir
-    rm -rf "$test_scripts_path/tmp"
 
 }
 
@@ -954,6 +1024,7 @@ function main() {
     use_custom_sys_state=0
     sys_state_configure_flag="--set-default"
     CPU_GOVERNOR_BACKUP_OWNER=""
+    cpu_governor_lock_held=0
     trap_cleanup_done=0
 
     # Parse the command line arguments passed to the script, if any
@@ -976,9 +1047,18 @@ function main() {
 
     fi
 
-    # Perform the Liboqs speed and memory performance tests
+    # Perform the Liboqs speed tests
     speed_tests
-    mem_tests
+
+    # Run the memory tests in a subshell so their working directory and cleanup traps stay local to the memory tests
+    local mem_tmp_dir
+    (mem_tests)
+    exit_status=$?
+
+    # Ensure that the memory tests completed successfully, if not exit the script
+    if [ $exit_status -ne 0 ]; then
+        exit "$exit_status"
+    fi
 
     # Output the testing complete message to the user
     echo -e "All performance testing complete"

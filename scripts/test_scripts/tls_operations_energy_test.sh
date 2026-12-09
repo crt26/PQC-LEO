@@ -16,8 +16,10 @@
 sys_state_configure_flag="--set-default" # options (--set-default (default method) | --set-custom)
 use_custom_control_ports=0 # flag for whether to use custom network control ports for energy collector communication (0 = no, 1 = yes)
 CPU_GOVERNOR_BACKUP_OWNER=""
+cpu_governor_lock_held=0 # flag for whether this test is holding the shared CPU governor lock (0 = no, 1 = yes)
 trap_cleanup_done=0
 collector_needs_cleanup=0
+temp_test_storage=""
 energy_baseline_duration=60
 signing_message_length=50
 control_reply_timeout_ms=""
@@ -286,19 +288,16 @@ function setup_env() {
     test_scripts_path="$root_dir/scripts/test_scripts"
     util_scripts="$root_dir/scripts/utility_scripts"
 
+    # Ensure that the CPU governor lock controller script is present before proceeding
+    if [ ! -f "$util_scripts/cpu_governor_lock_controller.sh" ] || [ ! -r "$util_scripts/cpu_governor_lock_controller.sh" ]; then
+        echo -e "[ERROR] - CPU governor lock controller script not found or not readable at $util_scripts/cpu_governor_lock_controller.sh, please check the project files and try again."
+        exit 1
+    fi
+
     # Declare the global library directory path variables
     openssl_path="$libs_dir/openssl_4.0.3"
     provider_path="$libs_dir/oqs_provider/lib"
     provider_flags="-provider-path $provider_path -provider default -provider oqsprovider"
-
-    # Define the temp cert/key storage directory path
-    temp_test_storage="$tmp_dir/energy_test_certs"
-
-    # Ensure that the temp cert/key storage directory is present and empty
-    if [[ -d "$temp_test_storage" ]]; then
-        rm -rf "$temp_test_storage"
-    fi
-    mkdir -p "$temp_test_storage"
 
     # Define path to energy testing util scripts
     energy_collector_path="$libs_dir/energy_collector"
@@ -413,15 +412,69 @@ function sys_state_configure() {
     local state_file="/tmp/.orig_cpu_governor"
     local state_out=""
     local exit_status=0
+    local core_only_flag=()
+    local governor_skip_reason=""
 
     # Determine which configuration actions to take based on the passed argument
     if [[ "$config_stage" == "test_start" ]]; then
 
-        # Set the backup owner before configuring the governor so cleanup can restore it if setup fails
-        export CPU_GOVERNOR_BACKUP_OWNER="$$-$RANDOM"
+        # Take control of the shared CPU governor lock to prevent other tests from changing the CPU governor while this test is running
+        if ! source "$util_scripts/cpu_governor_lock_controller.sh" --acquire; then
+            governor_skip_reason="lock"
+        fi
+
+        # Check for a saved governor setting from an earlier test and release the lock if one is found
+        if [ -z "$governor_skip_reason" ] && [[ -e "$state_file" || -L "$state_file" ]]; then
+            source "$util_scripts/cpu_governor_lock_controller.sh" --release
+            governor_skip_reason="backup"
+        fi
+
+        # Check if the CPU governor cannot be configured due to another test holding the lock or an existing saved governor setting
+        if [ -n "$governor_skip_reason" ]; then
+
+            # Output the reason that the CPU governor cannot be configured to the user
+            if [ "$governor_skip_reason" == "lock" ]; then
+                echo -e "\n[WARNING] - Another test is currently configuring the CPU governor, so it cannot be configured for this test."
+                echo -e "[WARNING] - The other test may restore the original governor while this test is still running."
+
+            else
+                echo -e "\n[WARNING] - A saved CPU governor setting from an earlier test already exists at $state_file, so the CPU governor cannot be configured for this test."
+                echo -e "[NOTICE] - The saved setting has been kept so it can be recovered using the system state configurer utility with the --restore flag."
+
+            fi
+
+            # Read the current governor on CPU 0 and capture the exit status
+            local current_cpu_governor
+            current_cpu_governor=$(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor 2>/dev/null)
+            exit_status=$?
+
+            # Display the current governor on CPU 0 if it is accessible
+            if [ "$exit_status" -eq 0 ] && [ -n "$current_cpu_governor" ]; then
+                echo -e "[NOTICE] - CPU 0 is currently using the $current_cpu_governor governor.\n"
+            else
+                echo -e "[WARNING] - Unable to read the current governor on CPU 0.\n"
+            fi
+
+            # Prompt the user to decide whether to continue with the current CPU governor and select a CPU core for the test
+            get_user_yes_no "Do you wish to continue with the current CPU governor and select a CPU core for this test?"
+
+            # Determine whether to continue or exit based on the user's response
+            if [ "$user_y_n_response" -eq 0 ]; then
+                exit 0
+            fi
+
+            # Define the core_only_flag to indicate that only the CPU core should be set, not the governor
+            core_only_flag=(--core-only)
+
+        fi
+
+        # Set the backup owner before configuring the governor when full system state configuration is requested
+        if [ "${#core_only_flag[@]}" -eq 0 ]; then
+            export CPU_GOVERNOR_BACKUP_OWNER="$$-$RANDOM"
+        fi
 
         # Set the system state and capture the target CPU core whilst displaying the util script's prompts and messages
-        state_out="$(set -o pipefail; "$util_scripts/system_state_configurer.sh" "$sys_state_configure_flag" | tee >(cat >&2))"
+        state_out="$(set -o pipefail; "$util_scripts/system_state_configurer.sh" "$sys_state_configure_flag" "${core_only_flag[@]}" | tee >(cat >&2))"
         exit_status=$?
 
         # Check that there was no errors with setting the system state
@@ -467,13 +520,20 @@ function sys_state_configure() {
 
         # Skip restore if this test did not request a governor change
         if [ -z "$CPU_GOVERNOR_BACKUP_OWNER" ]; then
+
+            # Release the shared CPU governor lock if this test is still holding it
+            source "$util_scripts/cpu_governor_lock_controller.sh" --release
             echo -e "\n"
             return 0
+
         fi
 
         # Restore the CPU frequency scaling governor to the original setting
         "$util_scripts/system_state_configurer.sh" --restore
         restore_status=$?
+
+        # Release the shared CPU governor lock now that the restore has been attempted
+        source "$util_scripts/cpu_governor_lock_controller.sh" --release
         if [ $restore_status -ne 0 ]; then
             echo "[ERROR] - Failed to restore system state." >&2
             return 1
@@ -1572,6 +1632,17 @@ function main() {
 
     # Get the test options from the user 
     get_test_options
+
+    # Create a temporary cert/key storage directory for this test
+    mkdir -p "$tmp_dir"
+    temp_test_storage=$(mktemp -d "$tmp_dir/energy_test_certs.XXXXXX")
+    exit_status=$?
+
+    # Ensure that the temporary storage directory was created successfully
+    if [ $exit_status -ne 0 ]; then
+        echo "[ERROR] - Failed to create the temporary cert/key storage directory." >&2
+        exit 1
+    fi
 
     # Output the current task to the terminal
     echo "-------------------------"

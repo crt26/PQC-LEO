@@ -237,6 +237,8 @@ An example of using this flag when launching the testing script is as follows:
 
 The scripts restore the governor settings saved by the run during cleanup. If system state configuration fails and you choose to continue, the script restores any settings it saved and selects the default target CPU core.
 
+If another test holds the CPU governor lock or a saved governor backup remains from an earlier run, the testing script shows the current governor if available and asks whether to continue with CPU core selection only or exit. If the run holding the lock finishes during the core-only test, the governor can change while energy usage is being measured. For details on recovering a leftover backup, see [Restoring Saved CPU Governor Settings](../developer_information/project_scripts.md#restoring-saved-cpu-governor-settings).
+
 ### Custom Control Signalling Ports
 By default, the automated testing scripts for energy usage evaluations use set UDP ports for network-based control signalling between the testing machine and the collection machine.
 
