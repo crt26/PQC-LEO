@@ -1000,7 +1000,7 @@ function tls_client_test_entrypoint() {
         if [[ ! -d "$energy_s_time_error_dir" || ! -w "$energy_s_time_error_dir" || "$error_dir_fs_type" != "tmpfs" ]]; then
 
             # Output an error message to the terminal and abort the energy testing
-            echo "[ERROR] - $energy_s_time_error_dir is not a writable tmpfs mount, which is required to keep disk writes out of the energy measurements"
+            echo "[ERROR] - $energy_s_time_error_dir is not a writeable tmpfs mount, which is required to keep disk writes out of the energy measurements"
             abort_energy_testing 1
 
         fi
