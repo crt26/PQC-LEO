@@ -77,7 +77,8 @@ function acquire_cpu_governor_lock() {
     # 200 or reuses the descriptor inherited from the parent script so the two scripts can share the same lock.
     # It returns 0 on success or 1 if another process holds the lock.
 
-    # Declare the local flag variables for tracking the flock status and the file descriptor state
+    # Declare the local variables for tracking lock file creation, the flock status and the file descriptor state
+    local lock_file_status=0
     local flock_status=0
     local fd_opened=0
 
@@ -89,11 +90,29 @@ function acquire_cpu_governor_lock() {
 
     # Open the lock file on file descriptor 200 if it was not inherited from a parent script that is already using the lock file
     if [[ ! /proc/self/fd/200 -ef "$cpu_governor_lock_file" ]]; then
-        if ! exec 200>>"$cpu_governor_lock_file"; then
+
+        # Create the lock file with read access for other users if another test has not already created it
+        if [ ! -e "$cpu_governor_lock_file" ]; then
+
+            # Create the lock file with read access for other users, suppressing any errors if the file already exists
+            (umask 022 && touch -- "$cpu_governor_lock_file") 2>/dev/null
+            lock_file_status=$?
+
+            # Report the error if the lock file still does not exist
+            if [ "$lock_file_status" -ne 0 ] && [ ! -e "$cpu_governor_lock_file" ]; then
+                echo "[ERROR] - Unable to create the CPU governor lock file at $cpu_governor_lock_file." >&2
+                exit 1
+            fi
+
+        fi
+
+        # Open the lock file for reading so tests under other user accounts can take the same lock
+        if ! exec 200<"$cpu_governor_lock_file"; then
             echo "[ERROR] - Unable to open the CPU governor lock file at $cpu_governor_lock_file." >&2
             exit 1
         fi
         fd_opened=1
+
     fi
 
     # Try to take the lock without waiting, a dedicated exit status is used to identify the lock being held by another test
