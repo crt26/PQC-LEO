@@ -1054,6 +1054,8 @@ function main() {
     local mem_tmp_dir
     (mem_tests)
     exit_status=$?
+
+    # Ensure that the memory tests completed successfully, if not exit the script
     if [ $exit_status -ne 0 ]; then
         exit "$exit_status"
     fi
