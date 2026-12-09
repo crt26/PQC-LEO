@@ -29,7 +29,7 @@ Whilst the TLS handshake energy usage testing utilises the same testing scripts 
 
 - Energy usage metrics are collected and stored for parsing on the collection machine. The user can also store the handshake performance results by selecting yes when prompted during client machine configuration.
 
-> **Please note:** If you choose to store the handshake performance results, writing these results to disk will be included in the energy usage metrics. Keep this in mind when analysing the energy usage metrics.
+> **Please note:** If you choose to store the handshake performance results, the client holds them in memory and writes and flushes the results file between measurements. Energy testing requires a writeable tmpfs mount at `/dev/shm` to store `s_time` error output for checking after each measurement. Other client activity and disk-backed swap can still cause disk I/O during measurements.
 
 ## Preparing the Testing Environment
 The automated TLS handshake energy usage testing utilises the same automation scripts that are used for standard TLS handshake testing, with additional functionality for energy usage testing. Therefore, the environment setup for this category of testing is the same as the environment setup for the standard TLS handshake testing, with the addition of setting up the energy meter and collection machine for energy usage testing.

@@ -318,6 +318,8 @@ This script handles the client-side operations for the automated TLS handshake p
 
 When energy usage testing is enabled, the client script will gather a baseline measurement before beginning the handshake tests. The duration is passed from the controller script through the `ENERGY_BASELINE_DURATION` environment variable. If this variable is unset or empty, the script will use the default duration of 60 seconds.
 
+If the user chooses to store TLS handshake performance results during energy usage testing, the client holds the OpenSSL `s_time` results in memory until the collector confirms the final reading. It then appends the results and flushes the file with `sync -d` between measurements. The client requires a writeable tmpfs mount at `/dev/shm` before starting the baseline. It stores `s_time` stderr there and removes the temporary file after checking for errors or on abort. Under memory pressure, disk-backed swap can still cause disk I/O during a measurement.
+
 If energy usage testing fails or is interrupted, the client script will attempt to cancel testing on both the collection machine and the TLS server.
 
 ### tls_speed_test.sh

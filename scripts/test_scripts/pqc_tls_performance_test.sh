@@ -1113,7 +1113,7 @@ function configure_test_options {
         echo -e "\n=== Energy Testing Configuration ===\n"
 
         # Determine if the user wishes to still store the TLS handshake results or if energy testing only
-        get_user_yes_no "Do you wish to still write the TLS handshake performance results to the client's disk, despite performing energy testing?"
+        get_user_yes_no "Do you wish to also write the TLS handshake performance results to the client's disk during energy testing?"
 
         # Set the store test results flag based on the user's response
         if [ $user_y_n_response -eq 0 ]; then
@@ -1762,10 +1762,10 @@ function run_tests() {
         fi
 
         # Set the parsing check flag based on the status of energy testing and store test results flags
-        if [ $enable_energy_testing -eq 0 ]; then
+        if [ "$enable_energy_testing" -eq 0 ]; then
             parsing_check_needed=1
 
-        elif [ $enable_energy_testing -eq 1 ] && [ $STORE_TEST_RESULTS -eq 1 ]; then
+        elif [ "$enable_energy_testing" -eq 1 ] && [ "$STORE_TEST_RESULTS" -eq 1 ]; then
             parsing_check_needed=1
 
         else
@@ -1784,16 +1784,16 @@ function handle_result_parsing() {
     # parsing script with the appropriate arguments and verifies the success of the parsing process.
 
     # Parse the results if the flag is set to enabled
-    if [ $parse_results -eq 1 ]; then
+    if [ "$parse_results" -eq 1 ]; then
 
         # Determine which additional control flags need to be passed to the parsing script
         local additional_parse_flags=()
 
-        if [ $replace_old_results -eq 1 ]; then
+        if [ "$replace_old_results" -eq 1 ]; then
             additional_parse_flags+=("--replace-old-results")
         fi
 
-        if [ $enable_energy_testing -eq 1 ] && [ $STORE_TEST_RESULTS -eq 1 ]; then
+        if [ "$enable_energy_testing" -eq 1 ] && [ "$STORE_TEST_RESULTS" -eq 1 ]; then
             additional_parse_flags+=("--skip-tls-speed")
         fi
 
