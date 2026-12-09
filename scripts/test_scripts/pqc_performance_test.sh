@@ -787,11 +787,6 @@ function setup_test_suite() {
     op_kem=("Keygen" "Encaps" "Decaps")
     op_sig=("Keygen" "Sign" "Verify")
 
-    # Create the temp memory results directories for storing Valgrind operation files
-    mem_tmp_dir="$tmp_dir/mem_test_tmp"
-    rm -rf "$mem_tmp_dir/"
-    mkdir -p "$mem_tmp_dir"
-
 }
 
 #-------------------------------------------------------------------------------------------------------------------------------
@@ -856,9 +851,29 @@ function mem_tests() {
     echo -e "Performing PQC Memory Tests"
     echo -e "###########################\n"
 
-    # Ensure the temp memory results directories are present
-    if [ -d "$test_scripts_path/tmp/" ]; then
-        rm -rf "$test_scripts_path/tmp/"
+    # Create a temporary directory for this test's Valgrind output and intermediate files
+    mkdir -p "$tmp_dir"
+    mem_tmp_dir=$(mktemp -d "$tmp_dir/mem_test_tmp.XXXXXX")
+    exit_status=$?
+
+    # Ensure that the temporary memory test directory was created successfully
+    if [ $exit_status -ne 0 ]; then
+        echo "[ERROR] - Failed to create the temporary memory test directory." >&2
+        exit 1
+    fi
+
+    # Clean up this test's temporary files when the memory tests exit
+    trap 'rm -rf -- "$mem_tmp_dir"' EXIT
+    trap 'exit 130' INT TERM
+
+    # Run the memory test binaries from this directory so their temporary files stay with this test
+    cd "$mem_tmp_dir"
+    exit_status=$?
+
+    # Ensure that the script was able to change to the temporary memory test directory successfully
+    if [ $exit_status -ne 0 ]; then
+        echo "[ERROR] - Failed to change to the temporary memory test directory." >&2
+        exit 1
     fi
 
     # Perform the Liboqs memory performance testing for the specified number of runs
@@ -898,7 +913,7 @@ function mem_tests() {
             done
 
             # Clear the temp memory results directory before the next test
-            rm -rf "$test_scripts_path/tmp/"
+            rm -rf "$mem_tmp_dir/tmp/"
 
         done
 
@@ -933,20 +948,11 @@ function mem_tests() {
             done
 
             # Clear the temp memory results directory before the next test
-            rm -rf "$test_scripts_path/tmp/"
+            rm -rf "$mem_tmp_dir/tmp/"
 
         done
 
-        # Clean up the temp memory results directory
-        rm -rf $mem_tmp_dir
-        rm -rf "$test_scripts_path/tmp"
-        mkdir -p "$mem_tmp_dir"
-
     done
-
-    # Perform the final clean up of the Liboqs memory test temp dirs
-    rm -rf $mem_tmp_dir
-    rm -rf "$test_scripts_path/tmp"
 
 }
 
@@ -1041,9 +1047,16 @@ function main() {
 
     fi
 
-    # Perform the Liboqs speed and memory performance tests
+    # Perform the Liboqs speed tests
     speed_tests
-    mem_tests
+
+    # Run the memory tests in a subshell so their working directory and cleanup traps stay local to the memory tests
+    local mem_tmp_dir
+    (mem_tests)
+    exit_status=$?
+    if [ $exit_status -ne 0 ]; then
+        exit "$exit_status"
+    fi
 
     # Output the testing complete message to the user
     echo -e "All performance testing complete"
