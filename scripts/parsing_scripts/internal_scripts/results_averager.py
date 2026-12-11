@@ -582,8 +582,8 @@ class EnergyAverager:
         """ Class for condensing per-run energy result data into grouped metrics.
             It provides methods for condensing the per-run energy results into a 
             single row per algorithm/operation combination, with min, max, average, 
-            and standard deviation values for the poll metrics, and maximum observed
-            total values for the total metrics. """
+            and standard deviation values for the periodic poll readings, and totals
+            calculated from the initial and final measurement readings. """
 
         # Set the global class variables used in the class methods
         self.dir_paths = dir_paths
@@ -597,8 +597,8 @@ class EnergyAverager:
         """ Helper method for formatting the condensed column headers based on the 
             default column headers from the per-run energy results. It creates new 
             column headers for the condensed dataframe, including min, max, average, 
-            and standard deviation for poll metrics, and max-aggregated totals for
-            total metrics. """
+            and standard deviation for poll metrics, totals for total metrics, and
+            the total record and poll sample counts. """
 
         # Find the first metrics column index to know where the actual results start from
         first_metric_col_index = None
@@ -625,77 +625,73 @@ class EnergyAverager:
             elif column in self.total_metric_col_names:
                 condensed_col_headers.append(f"Total {column}")
         
-        # Add the total energy reading count column to the end of the headers list
+        # Add the total energy reading count and poll sample counts columns to the end of the headers list
         condensed_col_headers.append("Total Record Count")
+        condensed_col_headers.append("Poll Sample Count")
 
         return condensed_col_headers
     
     #------------------------------------------------------------------------------
-    def flatten_col_tuple(self, column):
-        """ Helper method for flattening the column tuples produced by the groupby 
-            aggregation in the condensed dataframe. It formats the column names 
-            based on the metric and calculation type, ensuring that they are 
-            human-readable and consistent with the condensed column headers. """
-
-        # Ensure that the passed column is not just a string
-        if isinstance(column, str):
-            return column
-        
-        # Separate the column tuple into its metrics and calculation type components
-        metric, calculated_value = column
-
-        # If the value is empty, return column with trailing space removed as this is not metric/calculation column
-        if calculated_value == "":
-            return metric
-
-        # Define the mapping of the calculation types and their desired formatting
-        value_name_lookup = {
-            "min": "Min",
-            "max": "Max",
-            "mean": "Avg",
-            "std": "Std. Dev",
-        }
-
-        # Format the column name based on the metric and calculation type
-        if metric in self.total_metric_col_names and calculated_value == "max":
-            return f"Total {metric}"
-
-        formatted_column = f"{metric} {value_name_lookup[calculated_value]}"
-
-        return formatted_column
-
-    #------------------------------------------------------------------------------
     def df_run_condenser(self, run_df, non_metric_columns):
-        """ Method for condensing the per-run energy results dataframe into a single 
-            row per algorithm/operation combination, with min, max, average, and 
-            standard deviation for poll metrics, and max-aggregated totals for total
-            metrics. It returns a new condensed dataframe with the aggregated values 
-            for each algorithm/operation combination. """
+        """ Method for condensing per-run energy results into one row per 
+            algorithm/operation combination. The first and last readings in each 
+            group define the measurement boundaries. Totals are calculated as the
+            final reading minus the initial reading. The periodic readings between 
+            them are used to calculate the minimum, maximum, average and standard 
+            deviation for each poll metric. """
         
         # Create the column headers for the condensed dataframe
         df_col_headers = run_df.columns.to_list()
         col_headers = self.condensed_col_formatter(df_col_headers)
 
-        # Declare the main condensed dataframe
-        condensed_df = pd.DataFrame(columns=col_headers)
+        # Define the condensed rows list to store each row of calculated condensed values
+        all_condensed_rows = []
 
-        # Group alg and operations and perform metric calculations to create the condensed values
-        metric_aggregation_map = {metric: ["min", "max", "mean", "std"] for metric in self.poll_metric_col_names}
-        metric_aggregation_map.update({metric: ["max"] for metric in self.total_metric_col_names})
-        condensed_df = run_df.groupby(non_metric_columns, as_index=False).agg(metric_aggregation_map)
-        
-        # Flatten the grouped dataframe back to the desired format
-        condensed_df.columns = [self.flatten_col_tuple(column) for column in condensed_df.columns]
+        # Loop through each group of testing params in the run_df to calculate condensed values
+        for test_params, group_df in run_df.groupby(non_metric_columns):
 
-        # Check for any instance of NaN values for the std calculations as this occurs when there is only one record
-        std_columns = [column for column in condensed_df.columns if column.endswith(" Std. Dev")]
-        condensed_df[std_columns] = condensed_df[std_columns].fillna(0.0)
+            # Create the base condensed row for the current test params
+            condensed_row = dict(zip(non_metric_columns, test_params))
 
-        # For each algorithm/operation combo, calculate the number of record counts and add that column
-        count_df = run_df.groupby(non_metric_columns, as_index=False).size().rename(columns={"size": "Total Record Count"})
-        condensed_df = condensed_df.merge(count_df, on=non_metric_columns, how="left")
+            # Separate the poll and total columns and remove measurement boundary rows (relies on each group's rows staying in result file order)
+            poll_cols_df = group_df[self.poll_metric_col_names]
+            poll_cols_df = poll_cols_df.iloc[1:-1]
+            total_cols_df = group_df[self.total_metric_col_names]
 
-        # Ensure that the columns are in the expected order
-        condensed_df = condensed_df[col_headers]
+            # Calculate the number of total and poll records and add it to condensed row
+            poll_records_count = len(poll_cols_df)
+            total_records_count = len(group_df)
+            condensed_row["Poll Sample Count"] = poll_records_count
+            condensed_row["Total Record Count"] = total_records_count
+
+            # Calculate the condensed values for the poll metrics if there is enough records
+            if poll_records_count > 0:
+
+                # Create the condensed row entries for each poll metric
+                for metric in self.poll_metric_col_names:
+
+                    # Get the row of reading values for the current row
+                    readings = poll_cols_df[metric]
+
+                    # Calculate the condensed values (if there is not enough records for std. set value as 0)
+                    condensed_row[f"{metric} Min"] = readings.min()
+                    condensed_row[f"{metric} Max"] = readings.max()
+                    condensed_row[f"{metric} Avg"] = readings.mean()
+                    condensed_row[f"{metric} Std. Dev"] = 0.0 if poll_records_count == 1 else readings.std(ddof=1)
+
+            # Calculate the condensed values for the total metric columns
+            if total_records_count >= 2:
+
+                # Subtract the initial reading from the final reading for each metric column in the condensed row
+                measurement_totals = total_cols_df.iloc[-1] - total_cols_df.iloc[0]
+                for metric in self.total_metric_col_names:
+                    condensed_row[f"Total {metric}"] = measurement_totals[metric]
+
+
+            # Add the calculated condensed row into the main row storage
+            all_condensed_rows.append(condensed_row)
+
+        # Build the condensed dataframe using the calculated rows
+        condensed_df = pd.DataFrame(all_condensed_rows, columns=col_headers)
 
         return condensed_df
