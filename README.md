@@ -77,6 +77,8 @@ The automated testing tool is currently only supported in the following environm
 - x86 Linux Machines using a Debian-based operating system
 - ARM Linux devices using a 64-bit Debian-based Operating System
 
+The project must be stored on a native Linux filesystem that supports Unix permissions and hard links, such as ext4, XFS or Btrfs. FAT and exFAT filesystems are not supported.
+
 ### Tested Cryptographic Dependency Libraries <!-- omit from toc -->
 This version of the repository has been fully tested with the following library versions:
 

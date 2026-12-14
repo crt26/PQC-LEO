@@ -469,7 +469,7 @@ This script processes TLS performance data collected from handshake and OpenSSL 
 ### energy_data_parse.py
 This script processes the PQC computational and TLS energy usage testing results produced by the automated test scripts. Unlike other parsing scripts in PQC-LEO, the energy usage parsing script extracts all of the test metadata from the filename of the un-parsed result files, rather than a mix of filename and algorithm list text files, as seen in the other parsing scripts.
 
-Result files with fewer than two readings are excluded from parsing and listed in an issue log in the machine's parsed results directory. See the [Parsing Performance Results Usage Guide](../performance_results/parsing_scripts_usage_guide.md#parsed-results-output) for the log format.
+The parser reads `.txt` result files and excludes files with fewer than two readings. Temporary `.incomplete` files, unrecognised files and short result files are listed in an issue log in the machine's parsed results directory when detected. See the [Parsing Performance Results Usage Guide](../performance_results/parsing_scripts_usage_guide.md#parsed-results-output) for the log format.
 
 For TLS operations energy results, the parser classifies algorithms into `pqc`, `hybrid_pqc`, and `classic` groups. It writes the group CSVs to `pqc`, `hybrid`, and `classic` sub-directories beneath the machine results directory. The PQC groups contain KEM and signature CSVs, while the classical group contains signature and key-exchange CSVs, with a condensed per-run summary for each output. The TLS operations energy baseline CSV remains directly in the machine results directory.
 
