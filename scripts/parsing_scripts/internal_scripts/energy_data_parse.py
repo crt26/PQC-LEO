@@ -658,7 +658,7 @@ def output_parsing_issues(dir_paths, machine_id, test_type, parsing_error_log):
     """ Function for writing the result files that were missing their initial or final measurement readings to a log
         file in the parsed results directory, then outputting a warning to the terminal directing the user to the log. """
 
-    # Define the parsing issues log filepath using the Machine-ID and current date/time so that each log is uniquely identifiable
+    # Define the parsing issues log filepath using the Machine-ID, test type, and current date/time so that each log is uniquely identifiable
     parse_time = time.localtime()
     issues_log_filename = f"energy_parsing_issues_machine_{machine_id}_{test_type}_{time.strftime('%d-%m-%Y_%H-%M-%S', parse_time)}.txt"
     issues_log_filepath = os.path.join(dir_paths["results_dir"], issues_log_filename)

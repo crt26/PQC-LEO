@@ -633,11 +633,11 @@ class EnergyAverager:
     
     #------------------------------------------------------------------------------
     def df_run_condenser(self, run_df, non_metric_columns):
-        """ Method for condensing per-run energy results into one row per 
-            algorithm/operation combination. The first and last readings in each 
+        """ Method for condensing per-run energy results into one row per
+            algorithm/operation combination. The first and last readings in each
             group define the measurement boundaries. Totals are calculated as the
-            final reading minus the initial reading. The periodic readings between 
-            them are used to calculate the minimum, maximum, average and standard 
+            final reading minus the initial reading. The periodic readings between
+            them are used to calculate the minimum, maximum, average and standard
             deviation for each poll metric. """
         
         # Create the column headers for the condensed dataframe
