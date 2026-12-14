@@ -23,6 +23,7 @@ typedef enum {
 typedef struct {
     ControlAction action;
     char output_filepath[METRICS_FILEPATH_SIZE];
+    char temp_filepath[METRICS_FILEPATH_SIZE];
     useconds_t polling_rate;
 } ControlCommand;
 
@@ -30,6 +31,7 @@ typedef struct {
 typedef struct {
     FILE *metrics_file;
     char output_filepath[METRICS_FILEPATH_SIZE];
+    char temp_filepath[METRICS_FILEPATH_SIZE];
     useconds_t polling_rate;
     unsigned int start_mAh;
     unsigned int start_mWh;

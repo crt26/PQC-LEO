@@ -572,7 +572,7 @@ function main() {
 
     # Ensure that the collector script executed successfully, if not output an error message to the user
     if [ $exit_status -ne 0 ]; then
-        echo -e "[ERROR] - Energy collector script did not execute successfully, stored results may be incomplete or corrupted."
+        echo -e "[ERROR] - Energy collector did not complete successfully, any leftover .incomplete files are excluded from parsing."
         exit 1
     fi
 

@@ -6,7 +6,8 @@ This script implements the PQC-LEO energy metric collector. It configures contro
 (serial or network), initialises the connected meter device, manages results storage, and runs
 threaded listeners for test control commands and energy metric polling. During execution, it
 handles GETREADY/STOP/END/ABORT commands, writes sampled power data to per-test output files,
-and coordinates clean shutdown of controller and collection resources.
+and coordinates clean shutdown of controller and collection resources. Each measurement is written
+to a temporary .incomplete file and is only saved under its final result filename once STOP succeeds.
 
 */
 
@@ -20,6 +21,7 @@ and coordinates clean shutdown of controller and collection resources.
 #include <pthread.h>
 #include <getopt.h>
 #include <time.h>
+#include <errno.h>
 #include "collector.h"
 
 // Declare the global variables used throughout the collector script
@@ -509,6 +511,16 @@ int get_ready_parser(char *message, ControlCommand *get_ready_command) {
         return -1;
     }
 
+    // Set the temporary filepath used until the measurement is complete then store its length
+    int temp_filepath_length = snprintf(get_ready_command->temp_filepath, sizeof(get_ready_command->temp_filepath), "%s.incomplete", get_ready_command->output_filepath);
+
+    // Ensure that the temporary filepath length is valid and does not exceed the buffer size
+    if (temp_filepath_length < 0 || (size_t)temp_filepath_length >= sizeof(get_ready_command->temp_filepath)) {
+        fprintf(stderr, "[ERROR] - Energy result temporary filepath is too long.\n");
+        free_message_elements(message_elements, element_count);
+        return -1;
+    }
+
     // Read in the polling rate and convert from milliseconds to microseconds
     char *polling_rate_end;
     double captured_polling_rate = strtod(message_elements[3], &polling_rate_end) * 1000.0;
@@ -733,8 +745,8 @@ static int write_energy_reading(MeterDevice *meter_device, EnergyCollection *ene
 
 //------------------------------------------------------------------------------------------------------------------------------
 static int close_metrics_file(EnergyCollection *energy_collection, int discard) {
-    /*  Function for closing the current metrics file and removing it if the measurement is incomplete or if a write or
-        close operation failed. It returns 0 on success or -1 if a write, close, or removal failed. */
+    /*  Function for closing the current temporary metrics file and removing it if the measurement is incomplete or if a
+        write or close operation failed. It returns 0 on success or -1 if a write, close, or removal failed. */
 
     // Check if the file is already closed before proceeding
     if (energy_collection->metrics_file == NULL) {
@@ -751,13 +763,42 @@ static int close_metrics_file(EnergyCollection *energy_collection, int discard) 
     // Set the return code based on the write and close results
     int return_code = write_failed || close_file_exit_code != 0 ? -1 : 0;
 
-    // Remove the metrics file if the measurement is incomplete or a file operation failed
-    if ((discard || return_code != 0) && unlink(energy_collection->output_filepath) != 0) {
-        fprintf(stderr, "[ERROR] - Failed to remove incomplete metrics file: %s\n", energy_collection->output_filepath);
+    // Remove the temporary metrics file if the measurement is incomplete or a file operation failed
+    if ((discard || return_code != 0) && unlink(energy_collection->temp_filepath) != 0) {
+        fprintf(stderr, "[ERROR] - Failed to remove incomplete metrics file: %s\n", energy_collection->temp_filepath);
         return -1;
     }
 
     return return_code;
+
+}
+
+//------------------------------------------------------------------------------------------------------------------------------
+static int publish_metrics_file(EnergyCollection *energy_collection) {
+    /*  Function for saving the completed measurement by linking the temporary metrics file to the final result filename,
+        then removing the temporary file. The link will fail if the result file already exists, ensuring that previous
+        results are not overwritten. This requires a filesystem that supports hard links, such as ext4, as FAT and exFAT
+        are not supported. It returns 0 on success or -1 if the result file could not be saved. */
+
+    // Link the temporary metrics file to the final result filename and handle the result not being saved
+    if (link(energy_collection->temp_filepath, energy_collection->output_filepath) != 0) {
+
+        // Output the error and remove the temporary metrics file for the failed measurement
+        fprintf(stderr, "[ERROR] - Failed to save the energy result file %s: %s\n", energy_collection->output_filepath, strerror(errno));
+        if (unlink(energy_collection->temp_filepath) != 0) {
+            fprintf(stderr, "[ERROR] - Failed to remove incomplete metrics file: %s\n", energy_collection->temp_filepath);
+        }
+
+        return -1;
+
+    }
+
+    // Remove the temporary metrics file now that the result is saved, warning if it is left behind
+    if (unlink(energy_collection->temp_filepath) != 0) {
+        fprintf(stderr, "[WARNING] - Energy result saved but the temporary metrics file could not be removed: %s\n", energy_collection->temp_filepath);
+    }
+
+    return 0;
 
 }
 
@@ -827,18 +868,26 @@ void *collect_energy_metrics_thread(void *arg) {
                         break;
                     }
 
-                    // Open a new metrics file without overwriting a result
-                    energy_collection.metrics_file = fopen(control_command.output_filepath, "wx");
-
-                    // Ensure that the metrics file opened successfully
-                    if (energy_collection.metrics_file == NULL) {
-                        fprintf(stderr, "[ERROR] - Failed to open the metrics file: %s\n", control_command.output_filepath);
+                    // Ensure that a result file does not already exist for the measurement
+                    if (access(control_command.output_filepath, F_OK) == 0) {
+                        fprintf(stderr, "[ERROR] - Energy result file already exists: %s\n", control_command.output_filepath);
                         command_exit_code = -1;
                         break;
                     }
 
-                    // Store the current filepath and polling interval
+                    // Open a new temporary metrics file so the result is only saved once the measurement is complete
+                    energy_collection.metrics_file = fopen(control_command.temp_filepath, "wx");
+
+                    // Ensure that the temporary metrics file opened successfully
+                    if (energy_collection.metrics_file == NULL) {
+                        fprintf(stderr, "[ERROR] - Failed to open the metrics file: %s\n", control_command.temp_filepath);
+                        command_exit_code = -1;
+                        break;
+                    }
+
+                    // Store the current result and temporary filepaths and polling interval
                     strcpy(energy_collection.output_filepath, control_command.output_filepath);
+                    strcpy(energy_collection.temp_filepath, control_command.temp_filepath);
                     energy_collection.polling_rate = control_command.polling_rate;
 
                     // Write the baseline before the listener sends READY
@@ -867,6 +916,11 @@ void *collect_energy_metrics_thread(void *arg) {
                     command_exit_code = write_energy_reading(meter_device, &energy_collection, 0);
                     if (close_metrics_file(&energy_collection, command_exit_code != 0) != 0) {
                         command_exit_code = -1;
+                    }
+
+                    // Save the completed measurement under its final result filename
+                    if (command_exit_code == 0) {
+                        command_exit_code = publish_metrics_file(&energy_collection);
                     }
 
                     break;
