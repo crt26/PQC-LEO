@@ -112,9 +112,11 @@ def handle_results_dir_creation(machine_id, dir_paths, replace_old_results):
         os.makedirs(dir_paths['results_dir'])
 
 #------------------------------------------------------------------------------------------------------------------------------
-def read_in_energy_data(result_filepath):
-    """ Helper function for reading in the energy usage data from the passed result files, extracting the relevant values, 
-        and returning it as a list of lists for further processing. """
+def read_in_energy_data(result_filepath, parsing_error_log):
+    """ Helper function for reading in the energy usage data from the passed result files, extracting the relevant values,
+        and returning it as a list of lists for further processing. Result files that do not contain both the initial and
+        final measurement readings are added to the parsing error log list and no readings are returned for them, so they
+        are excluded from the parsed results. """
 
     # Declare the extracted results list for storing the extracted data from the result file
     extracted_results = []
@@ -142,10 +144,23 @@ def read_in_energy_data(result_filepath):
             # Add the extracted line data to the extracted results list
             extracted_results.append(line_data)
 
+    # Record the result file as a parsing issue if it is missing the initial or final measurement reading
+    if len(extracted_results) < 2:
+
+        # Determine the reason for the issue based on the number of readings present
+        if len(extracted_results) == 0:
+            issue_reason = "Empty result file, no readings were recorded"
+        else:
+            issue_reason = "Only one reading present, the initial or final measurement reading is missing"
+
+        # Add the result file details to the parsing error log list and exclude its readings from the parsed results
+        parsing_error_log.append({"filename": os.path.basename(result_filepath), "reading_count": len(extracted_results), "reason": issue_reason})
+        return []
+
     return extracted_results
 
 #------------------------------------------------------------------------------------------------------------------------------
-def process_baseline(baseline_file):
+def process_baseline(baseline_file, parsing_error_log):
     """ Function for processing the baseline energy usage data from the provided baseline result file. The baseline data is 
         extracted and returned as a parsed dataframe. """
     
@@ -153,7 +168,7 @@ def process_baseline(baseline_file):
     baseline_col_headers=["Voltage (V)", "Current (A)", "Power (W)", "mWh", "mAh", "Joules", "Elapsed Time (ms)"]
 
     # Define the all rows list to store baseline data and extract the baseline data
-    extracted_results = read_in_energy_data(baseline_file)
+    extracted_results = read_in_energy_data(baseline_file, parsing_error_log)
     all_rows = [result_data for result_data in extracted_results]
 
     # Build and return baseline dataframe
@@ -162,7 +177,7 @@ def process_baseline(baseline_file):
     return baseline_df
 
 #------------------------------------------------------------------------------------------------------------------------------
-def process_comp_results(dir_paths, result_files, num_runs, eng_avgr):
+def process_comp_results(dir_paths, result_files, num_runs, eng_avgr, parsing_error_log):
     """ Function for processing the results from the computational energy usage testing, extracting the relevant data from 
         the result files, and organising the data into csv files for each test run. Refer to script header comment for 
         expected filename format of un-parsed result files. """
@@ -193,7 +208,7 @@ def process_comp_results(dir_paths, result_files, num_runs, eng_avgr):
 
         # If the current file is the baseline, process it differently then move onto next file
         if "baseline" in filename:
-            baseline_df = process_baseline(result_filepath)
+            baseline_df = process_baseline(result_filepath, parsing_error_log)
             baseline_output_path = os.path.join(dir_paths["results_dir"], "comp_energy_usage_baseline.csv")
             baseline_df.to_csv(baseline_output_path, index=False)
             continue
@@ -216,7 +231,7 @@ def process_comp_results(dir_paths, result_files, num_runs, eng_avgr):
         }
 
         # Read in the results for the current file
-        extracted_results = read_in_energy_data(result_filepath)
+        extracted_results = read_in_energy_data(result_filepath, parsing_error_log)
 
         # Take the extracted data and add it to the main rows list
         for result_data in extracted_results:
@@ -275,7 +290,7 @@ def process_comp_results(dir_paths, result_files, num_runs, eng_avgr):
         sig_run_condensed.to_csv(sig_condensed_filepath, index=False)
 
 #------------------------------------------------------------------------------------------------------------------------------
-def process_tls_handshake_results(dir_paths, result_files, num_runs, eng_avgr):
+def process_tls_handshake_results(dir_paths, result_files, num_runs, eng_avgr, parsing_error_log):
     """ Function for processing the results from the TLS handshake energy usage testing, extracting the relevant data from 
         the result files, and organising the data into csv files for each test run. Refer to script header comment for 
         expected filename format of un-parsed result files. """
@@ -313,7 +328,7 @@ def process_tls_handshake_results(dir_paths, result_files, num_runs, eng_avgr):
 
         # If the current file is the baseline, process it differently then move onto the next file
         if "baseline" in filename:
-            baseline_df = process_baseline(result_filepath)
+            baseline_df = process_baseline(result_filepath, parsing_error_log)
             baseline_output_path = os.path.join(dir_paths["results_dir"], "tls_handshake_energy_usage_baseline.csv")
             baseline_df.to_csv(baseline_output_path, index=False)
             continue
@@ -400,7 +415,7 @@ def process_tls_handshake_results(dir_paths, result_files, num_runs, eng_avgr):
             sys.exit(1)
         
         # Extract the energy usage data from the result file
-        extracted_results = read_in_energy_data(result_filepath)
+        extracted_results = read_in_energy_data(result_filepath, parsing_error_log)
 
         # Take the extracted data and add it to the relevant results list based on test type
         for result_data in extracted_results:
@@ -453,7 +468,7 @@ def process_tls_handshake_results(dir_paths, result_files, num_runs, eng_avgr):
             condensed_df.to_csv(condensed_filepath, index=False)
         
 #------------------------------------------------------------------------------------------------------------------------------
-def process_tls_operations_results(dir_paths, result_files, num_runs, eng_avgr):
+def process_tls_operations_results(dir_paths, result_files, num_runs, eng_avgr, parsing_error_log):
     """ Function for processing the results from the TLS operations energy usage testing, extracting the relevant data from
         the result files, and organising the data into csv files for each test run. Refer to script header comment 
         for expected filename format of un-parsed result files. """
@@ -505,7 +520,7 @@ def process_tls_operations_results(dir_paths, result_files, num_runs, eng_avgr):
 
         # If the current file is the baseline, process it differently then move onto next file
         if "baseline" in filename:
-            baseline_df = process_baseline(result_filepath)
+            baseline_df = process_baseline(result_filepath, parsing_error_log)
             baseline_output_path = os.path.join(dir_paths["results_dir"], "tls_operations_energy_usage_baseline.csv")
             baseline_df.to_csv(baseline_output_path, index=False)
             continue
@@ -532,7 +547,7 @@ def process_tls_operations_results(dir_paths, result_files, num_runs, eng_avgr):
             ext_test_params["alg-type"] = "key_exchange"
 
         # Read in the results for the current file
-        extracted_results = read_in_energy_data(result_filepath)
+        extracted_results = read_in_energy_data(result_filepath, parsing_error_log)
 
         # Take the extracted data and add it to the main rows list
         for result_data in extracted_results:
@@ -608,7 +623,7 @@ def process_tls_operations_results(dir_paths, result_files, num_runs, eng_avgr):
                 condensed_df.to_csv(condensed_filepath, index=False)
 
 #------------------------------------------------------------------------------------------------------------------------------
-def process_test(dir_paths, num_runs):
+def process_test(dir_paths, num_runs, parsing_error_log):
     """ Function for controlling the processing of the energy usage test results, determining which type of testing 
         was performed based on the result filenames, and calling the relevant processing function for the test type. 
         Refer to script header comment for expected filename format of un-parsed result files. """
@@ -626,17 +641,48 @@ def process_test(dir_paths, num_runs):
     # Determine which type of testing was performed
     example_file = test_results[0]
     if "comp" in example_file:
-        process_comp_results(dir_paths, test_results, num_runs, eng_avgr)
+        process_comp_results(dir_paths, test_results, num_runs, eng_avgr, parsing_error_log)
 
     elif "tls_handshake" in example_file:
-        process_tls_handshake_results(dir_paths, test_results, num_runs, eng_avgr)
+        process_tls_handshake_results(dir_paths, test_results, num_runs, eng_avgr, parsing_error_log)
 
     elif "tls_operations" in example_file:
-        process_tls_operations_results(dir_paths, test_results, num_runs, eng_avgr)
+        process_tls_operations_results(dir_paths, test_results, num_runs, eng_avgr, parsing_error_log)
 
     else:
         print(f"[ERROR] - Unsupported test type was extracted from result filename - {example_file}")
         sys.exit(1)
+
+#------------------------------------------------------------------------------------------------------------------------------
+def output_parsing_issues(dir_paths, machine_id, test_type, parsing_error_log):
+    """ Function for writing the result files that were missing their initial or final measurement readings to a log
+        file in the parsed results directory, then outputting a warning to the terminal directing the user to the log. """
+
+    # Define the parsing issues log filepath using the Machine-ID and current date/time so that each log is uniquely identifiable
+    parse_time = time.localtime()
+    issues_log_filename = f"energy_parsing_issues_machine_{machine_id}_{test_type}_{time.strftime('%d-%m-%Y_%H-%M-%S', parse_time)}.txt"
+    issues_log_filepath = os.path.join(dir_paths["results_dir"], issues_log_filename)
+
+    # Write the parsing issues log header and the details of each affected result file
+    with open(issues_log_filepath, "w") as issues_log:
+
+        # Write out the error log file headers
+        issues_log.write("PQC-LEO Energy Usage Result Parsing Issues\n")
+        issues_log.write(f"Machine-ID: {machine_id}\n")
+        issues_log.write(f"Energy Test Type: {test_type}\n")
+        issues_log.write(f"Parsed: {time.strftime('%d/%m/%Y %H:%M:%S', parse_time)}\n")
+        issues_log.write(f"Un-parsed Results Directory: {dir_paths['up_results']}\n\n")
+        issues_log.write("The following result files did not contain both the initial and final measurement readings,\n")
+        issues_log.write("so they have been excluded from the parsed results.\n\n")
+
+        # Write out the files that faced issues during parsing to the error log file
+        for issue in parsing_error_log:
+            issues_log.write(f"{issue['filename']} - Readings: {issue['reading_count']} - {issue['reason']}\n")
+
+    # Output the warning message to the terminal directing the user to the parsing issues log
+    print(f"\n[WARNING] - {len(parsing_error_log)} energy result file(s) for Machine-ID ({machine_id}) were missing their initial or final measurement reading")
+    print("These measurements have been excluded from the parsed results, please refer to the parsing issues log for details:")
+    print(f"{issues_log_filepath}\n")
 
 #------------------------------------------------------------------------------------------------------------------------------
 def parse_energy_data(test_opts, replace_old_results):
@@ -668,6 +714,13 @@ def parse_energy_data(test_opts, replace_old_results):
         print(f"[ERROR] - Machine-ID ({machine_id}) up_results directory does not exist, please ensure the up-results directory is present before continuing")
         sys.exit(1)
 
+    # Define the parsing error log list for storing result files missing their initial or final measurement readings
+    parsing_error_log = []
+
     # Handle the target parsed results directory creation and process the results
     handle_results_dir_creation(machine_id, dir_paths, replace_old_results)
-    process_test(dir_paths, num_runs)
+    process_test(dir_paths, num_runs, parsing_error_log)
+
+    # Log and report any result files that were missing their initial or final measurement readings
+    if parsing_error_log:
+        output_parsing_issues(dir_paths, machine_id, test_type, parsing_error_log)

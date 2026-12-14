@@ -687,7 +687,6 @@ class EnergyAverager:
                 for metric in self.total_metric_col_names:
                     condensed_row[f"Total {metric}"] = measurement_totals[metric]
 
-
             # Add the calculated condensed row into the main row storage
             all_condensed_rows.append(condensed_row)
 
