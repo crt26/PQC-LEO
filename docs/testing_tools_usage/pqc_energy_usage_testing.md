@@ -181,7 +181,9 @@ Please refer to the following guides for details on how to perform each of the s
 
 Once testing has been completed, the collected energy usage metrics will be available on the collection machine. By default, the collection script will parse the results once the collector exits successfully. Please refer to the **Outputted Results** section of the relevant testing guide for details on where the results are stored.
 
-If the collector receives `ABORT`, it will discard any open measurement and exit with an error, so the collection script will skip automatic parsing. Stopping the collector manually can leave an incomplete raw result file. Previously saved raw result files will remain available on the collection machine.
+Short tests can produce zero energy totals or blank voltage, current and power statistics. See [Collected Energy Usage Metrics](../performance_results/performance_metrics_guide.md#collected-energy-usage-metrics) for details on how to interpret these values.
+
+If the collector receives `ABORT`, it will discard any open measurement and exit with an error, so the collection script will skip automatic parsing. Stopping the collector manually can leave an incomplete raw result file. Remove that file from the raw results directory before parsing manually, as the parser can accept an incomplete file with two or more readings. Previously saved raw result files will remain available on the collection machine.
 
 ## Advanced Testing Options
 The following advanced testing options can be enabled by passing the relevant command line arguments to the automated testing scripts:

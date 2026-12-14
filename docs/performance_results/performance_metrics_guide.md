@@ -248,16 +248,25 @@ Before each test begins, the collector will record an initial meter reading to e
 | Joules            | Derived energy usage in joules so far during the test window (`mWh * 3.6`).          |
 | Elapsed Time (ms) | Current elapsed measurement time in milliseconds for the current test sample stream. |
 
-In addition to the per-sample parsed CSV files, the parser also generates per-run condensed CSV files (`*_condensed.csv`).
-These condensed files group rows by test metadata and apply metric aggregation as follows:
+The detailed CSV files retain the initial, periodic and final readings. The per-run condensed CSV files (`*_condensed.csv`) group readings by test metadata and use the initial and final readings recorded by the collector to calculate totals.
 
-| **Metric Group** | **Input Metrics**                   | **Columns Produced in Condensed Output**  |
-|------------------|-------------------------------------|-------------------------------------------|
-| Poll metrics     | Voltage (V), Current (A), Power (W) | Min, Max, Avg, Std. Dev                   |
-| Total metrics    | mWh, mAh, Joules, Elapsed Time (ms) | `Total <Metric>` (maximum observed value) |
-| Group metadata   | N/A                                 | Total Record Count                        |
+| **Columns in Condensed Output**  | **Description**                                                                                                     |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Min, Max, Avg, Std. Dev          | Voltage, current and power statistics calculated from the periodic readings between the initial and final readings. |
+| `Total <Metric>`                 | Final reading minus initial reading for mWh, mAh, Joules and Elapsed Time (ms).                                     |
+| Total Record Count               | Number of readings in the measurement, including the initial and final readings.                                    |
+| Poll Sample Count                | Number of periodic readings used to calculate the voltage, current and power statistics.                            |
 
-If during the parsing process, the parser encounters a run where no energy usage data was collected, the blank line will be skipped and not included within the final record count.
+A short test can finish before the collector takes its next periodic reading. The initial and final readings still cover the measurement interval. The poll sample count shows how many readings are available to describe voltage, current and power during that interval.
+
+| **Condensed CSV Values**                               | **What They Mean**                                                                                                                         |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `Total Record Count` is 2 and `Poll Sample Count` is 0 | Only the initial and final readings were recorded. Totals are available, and voltage, current and power statistics are blank.              |
+| `Poll Sample Count` is 1                               | The minimum, maximum and average use the same reading. Standard deviation is reported as `0` by convention.                                |
+| `Poll Sample Count` is 2 or more                       | The sample standard deviation is calculated from the periodic readings.                                                                    |
+| Total energy is `0 mWh` or `0 J`                       | The meter's energy counter did not advance by a full step between the initial and final readings. This can occur at any poll sample count. |
+
+The collector records energy and charge in whole mWh and mAh, so a short test can consume energy below the meter's resolution. Where possible, use longer tests or more iterations per measurement to capture multiple periodic readings and give the meter time to register an increase.
 
 ### PQC Computational Energy Usage
 The computational energy usage metrics measure the total energy consumed by the system during the execution of specific cryptographic operations for PQC algorithms. This is done by utilising the PQC KEM and digital signature implementations available from the Liboqs library. The energy usage collection tool runs the same cryptographic operations as the computational performance testing suite, but instead will perform energy measurement using connected energy meters. The collected energy usage data provides insight into the power efficiency of different PQC algorithms during their core operations.
@@ -334,6 +343,8 @@ Both the un-parsed and parsed energy usage results data will be stored on the co
 | TLS Operations Energy | Parsed    | Per-run PQC, Hybrid-PQC, and classical CSVs by algorithm type, plus condensed files.                | `results/energy_test_results/tls_operations_energy_results/machine_x/{pqc/hybrid/classic}/`    |
 
 Where `machine_x` is the Machine-ID number assigned to the results when executing the testing scripts. If no custom Machine-ID is assigned, the default ID of 1 will be set for the results.
+
+For all three energy testing categories, a parsing issues log is written directly under the machine's parsed results directory if any raw result files are excluded. See the [Parsing Scripts Usage Guide](./parsing_scripts_usage_guide.md#parsed-results-output) for the log filename and contents.
 
 TLS operations energy parsing produces `pqc` and `hybrid_pqc` KEM/signature result files and `classic` signature/key-exchange result files. These are stored in the `pqc`, `hybrid`, and `classic` sub-directories, respectively. The filename format is `tls_operations_(algorithm-group)_(algorithm-type)_(run-number).csv`, with a matching `_condensed.csv` summary for each file. The baseline CSV remains directly under the machine directory.
 

@@ -137,7 +137,11 @@ For energy usage testing results, `test_type` refers to one of the following tes
 - `tls_handshake_energy_results`
 - `tls_operations_energy_results`
 
-Please refer to the [Performance Metrics Guide](./performance_metrics_guide.md) for a detailed description of the performance metrics that this project can gather, what they mean, and how these scripts structure the unparsed and parsed data.
+Energy result files with fewer than two readings are excluded from the detailed and condensed CSVs. If a baseline file has fewer than two readings, its CSV contains only the column headers. Parsing continues for the remaining files. If any files are excluded, the parser prints a warning and writes a plain-text log in `test_data/results/energy_test_results/[test_type]/machine_x`.
+
+The log is named `energy_parsing_issues_machine_<id>_<test_type>_<DD-MM-YYYY_HH-MM-SS>.txt`. It records the Machine-ID, test type, parsing time and raw results directory, along with the filename, reading count and reason for each exclusion. Replacing the parsed results removes the previous log. A new log is written if any files are excluded.
+
+Please refer to the [Performance Metrics Guide](./performance_metrics_guide.md) for a detailed description of the performance metrics that this project can gather, what they mean, and how these scripts structure the unparsed and parsed data. For details on how the energy metrics are calculated and how to interpret them, see [PQC Energy Usage Metrics](./performance_metrics_guide.md#pqc-energy-usage-metrics).
 
 ## Current Parsing Limitations
 The current implementation of the parsing system includes several known limitations:
@@ -149,5 +153,7 @@ The current implementation of the parsing system includes several known limitati
 - Parsing depends on access to the original algorithm list files used during testing. When parsing is performed on a different machine, the testing environment must be replicated to ensure compatibility. This does not apply to energy usage parsing, which extracts all necessary information from the result filename.
 
 - Energy usage parsing expects specific testing categories and filename formats. Any deviation from this structure may result in parsing failures or incorrect outputs and manual processing will be required.
+
+- The parser checks for at least two readings and relies on the collector to discard incomplete measurements and write readings in order. Older files containing readings from a previous measurement and incomplete files left by a manually stopped collector can pass this check and produce incorrect totals.
 
 These limitations will be addressed in future updates to improve flexibility and cross-system compatibility.
