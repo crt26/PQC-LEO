@@ -107,4 +107,4 @@ To skip automatic parsing and only output the raw test results, pass the `--disa
 For complete details on parsing functionality and a breakdown of the collected energy usage metrics, refer to the following documentation:
 
 - [Parsing Performance Results Usage Guide](../../performance_results/parsing_scripts_usage_guide.md)
-- [Performance Metrics Guide](../../performance_results/performance_metrics_guide.md)
+- [Collected Energy Usage Metrics](../../performance_results/performance_metrics_guide.md#collected-energy-usage-metrics)

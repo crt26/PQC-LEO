@@ -66,7 +66,9 @@ Once the energy usage testing environment is setup, you can run the computationa
 
 Once the tool has started, it will then prompt the user to configure the controller and testing parameters.
 
-If the tester detects a failure, it will attempt to cancel the collection session and exit with an error. If the tester is stopped manually and the collector is still running, stop the collector on the collection machine. If the collector cannot be stopped directly, call `control_sender --abort-testing` from the testing machine using the same control signalling parameters. For details on the connection options, please refer to [Control Sender Program Usage](energy_collector_usage_guide.md#control-sender-program-usage).
+If the tester detects a failure, it will attempt to cancel the collection session and exit with an error. If the tester is stopped manually and the collector is still running, call `control_sender --abort-testing` from the testing machine using the same control signalling parameters. This discards the open measurement. For details on the connection options, please refer to [Control Sender Program Usage](energy_collector_usage_guide.md#control-sender-program-usage).
+
+If the abort cannot be sent, stop the collector on the collection machine. Remove any incomplete raw result file left by the interrupted measurement before parsing manually, as the parser can accept an incomplete file with two or more readings.
 
 It is **important to note** that when running the testing tool manually, no changes are made to the system performance state unlike the automated testing method. It is recommended to manually set the system performance and fan speed (if applicable) to a set fixed value to ensure that variances in these parameters do not affect the base system power draw during the energy usage testing. Please refer to the relevant system documentation for information on how to set the system performance state and fan speed.
 
