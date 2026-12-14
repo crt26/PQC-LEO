@@ -17,6 +17,10 @@ Computational Energy Usage Result - comp_(alg-type)_(operation)_(alg-name)_(run-
 PQC/Hybrid TLS Handshake Energy Result - tls_handshake_(session-id-type)_(signing-alg)@(kem-alg)_(run-number).txt
 Classic TLS Handshake Energy Result - tls_handshake_(session-id-type)_(signing-alg)@(key-exchange-group)@(ciphersuite)_(run-number).txt
 TLS Operations Energy Usage Result - tls_operations_(alg-type)_(operation)_(alg-name)_(run-number).txt
+
+Only .txt result files are parsed. Temporary .incomplete files left by an interrupted collector, unrecognised files, and
+result files missing their initial or final measurement reading are excluded from the parsed results and listed in a
+parsing issues log within the machine's parsed results directory.
 """
 
 #------------------------------------------------------------------------------------------------------------------------------
@@ -623,17 +627,41 @@ def process_tls_operations_results(dir_paths, result_files, num_runs, eng_avgr, 
                 condensed_df.to_csv(condensed_filepath, index=False)
 
 #------------------------------------------------------------------------------------------------------------------------------
-def process_test(dir_paths, num_runs, parsing_error_log):
+def get_raw_result_files(dir_paths, parsing_error_log):
+    """ Function for finding the .txt result files in the machine's un-parsed results directory and returning their
+        filenames in a sorted list. Temporary .incomplete files and unrecognised files are added to the parsing error
+        log list. """
+
+    # Declare the result files list for storing the result files to be parsed
+    result_files = []
+
+    # Loop through the files in the un-parsed results directory and sort them by file type
+    for filename in os.listdir(dir_paths['up_results']):
+
+        # Check if the current entry is a file and skip it if not
+        if not os.path.isfile(os.path.join(dir_paths['up_results'], filename)):
+            continue
+
+        # Add result files to the result files list and any other files to the parsing error log list
+        if filename.endswith(".txt"):
+            result_files.append(filename)
+
+        elif filename.endswith(".incomplete"):
+            parsing_error_log.append({"filename": filename, "reading_count": "n/a", "reason": "Temporary measurement file, excluded from parsing"})
+
+        else:
+            parsing_error_log.append({"filename": filename, "reading_count": "n/a", "reason": "Unrecognised file, excluded from parsing"})
+
+    # Sort the result files list before returning it
+    result_files.sort()
+
+    return result_files
+
+#------------------------------------------------------------------------------------------------------------------------------
+def process_test(dir_paths, num_runs, test_results, parsing_error_log):
     """ Function for controlling the processing of the energy usage test results, determining which type of testing 
         was performed based on the result filenames, and calling the relevant processing function for the test type. 
         Refer to script header comment for expected filename format of un-parsed result files. """
-
-    # Read in the result filenames and sort them
-    test_results = []
-    for filename in os.listdir(dir_paths['up_results']):
-        if os.path.isfile(os.path.join(dir_paths['up_results'], filename)):
-            test_results.append(filename)
-    test_results.sort()
 
     # Declare an instance of the result average class
     eng_avgr = EnergyAverager(dir_paths, num_runs)
@@ -655,8 +683,8 @@ def process_test(dir_paths, num_runs, parsing_error_log):
 
 #------------------------------------------------------------------------------------------------------------------------------
 def output_parsing_issues(dir_paths, machine_id, test_type, parsing_error_log):
-    """ Function for writing the result files that were missing their initial or final measurement readings to a log
-        file in the parsed results directory, then outputting a warning to the terminal directing the user to the log. """
+    """ Function for writing the raw files that were excluded from parsing to a log file in the parsed results directory,
+        then outputting a warning to the terminal directing the user to the log. """
 
     # Define the parsing issues log filepath using the Machine-ID, test type, and current date/time so that each log is uniquely identifiable
     parse_time = time.localtime()
@@ -672,16 +700,16 @@ def output_parsing_issues(dir_paths, machine_id, test_type, parsing_error_log):
         issues_log.write(f"Energy Test Type: {test_type}\n")
         issues_log.write(f"Parsed: {time.strftime('%d/%m/%Y %H:%M:%S', parse_time)}\n")
         issues_log.write(f"Un-parsed Results Directory: {dir_paths['up_results']}\n\n")
-        issues_log.write("The following result files did not contain both the initial and final measurement readings,\n")
-        issues_log.write("so they have been excluded from the parsed results.\n\n")
+        issues_log.write("The following files have been excluded from the parsed results. This includes result files missing their\n")
+        issues_log.write("initial or final measurement reading, temporary files left by an interrupted collector, and unrecognised files.\n\n")
 
         # Write out the files that faced issues during parsing to the error log file
         for issue in parsing_error_log:
             issues_log.write(f"{issue['filename']} - Readings: {issue['reading_count']} - {issue['reason']}\n")
 
     # Output the warning message to the terminal directing the user to the parsing issues log
-    print(f"\n[WARNING] - {len(parsing_error_log)} energy result file(s) for Machine-ID ({machine_id}) were missing their initial or final measurement reading")
-    print("These measurements have been excluded from the parsed results, please refer to the parsing issues log for details:")
+    print(f"\n[WARNING] - {len(parsing_error_log)} file(s) for Machine-ID ({machine_id}) were excluded from parsing")
+    print("Please refer to the parsing issues log for details:")
     print(f"{issues_log_filepath}\n")
 
 #------------------------------------------------------------------------------------------------------------------------------
@@ -714,13 +742,21 @@ def parse_energy_data(test_opts, replace_old_results):
         print(f"[ERROR] - Machine-ID ({machine_id}) up_results directory does not exist, please ensure the up-results directory is present before continuing")
         sys.exit(1)
 
-    # Define the parsing error log list for storing result files missing their initial or final measurement readings
+    # Define the parsing error log list for storing the raw files excluded from parsing
     parsing_error_log = []
+
+    # Get the result files to parse and log any files that are excluded from parsing
+    result_files = get_raw_result_files(dir_paths, parsing_error_log)
+
+    # Ensure that there are result files to parse before handling any old parsed results
+    if not result_files:
+        print(f"[ERROR] - No energy result files were found to parse for Machine-ID ({machine_id}) in {dir_paths['up_results']}")
+        sys.exit(1)
 
     # Handle the target parsed results directory creation and process the results
     handle_results_dir_creation(machine_id, dir_paths, replace_old_results)
-    process_test(dir_paths, num_runs, parsing_error_log)
+    process_test(dir_paths, num_runs, result_files, parsing_error_log)
 
-    # Log and report any result files that were missing their initial or final measurement readings
+    # Log and report any files that were excluded from parsing
     if parsing_error_log:
         output_parsing_issues(dir_paths, machine_id, test_type, parsing_error_log)
