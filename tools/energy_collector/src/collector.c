@@ -880,7 +880,7 @@ void *collect_energy_metrics_thread(void *arg) {
 
                     // Ensure that the temporary metrics file opened successfully
                     if (energy_collection.metrics_file == NULL) {
-                        fprintf(stderr, "[ERROR] - Failed to open the metrics file: %s\n", control_command.temp_filepath);
+                        fprintf(stderr, "[ERROR] - Failed to open the metrics file %s: %s\n", control_command.temp_filepath, strerror(errno));
                         command_exit_code = -1;
                         break;
                     }
