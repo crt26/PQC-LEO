@@ -101,7 +101,7 @@ The testing machine and collection machine use the configured control signalling
 
 <img src="../_doc_images/energy_automated_testing_process.png" alt="Automated energy testing process" width="800">
 
-Before each test begins, the testing machine sends `GETREADY` to the collection machine. The collector will create the result file and take a baseline reading before sending `READY`, which signals that the test can begin. The collector continues to poll the energy meter during the test. Once the test has completed, the testing machine sends `STOP` and waits for `SAVED`, which confirms that the collector has taken the final reading and closed the result file. This process is repeated for each measurement. The testing machine sends `END` once the final measurement has been saved.
+Before each test begins, the testing machine sends `GETREADY` to the collection machine. The collector will create a temporary `.incomplete` file and take an initial reading before sending `READY`, which signals that the test can begin. The collector continues to poll the energy meter during the test. Once the test has completed, the testing machine sends `STOP` and waits for `SAVED`, which confirms that the collector has taken the final reading and saved the measurement under its `.txt` filename. This process is repeated for each measurement. The testing machine sends `END` once the final measurement has been saved.
 
 ## Enabling Support for Test Control Signalling
 Currently the control signalling process can utilise either a network-based communication channel or a serial communication channel. The following sub-sections provide an overview of the general steps that should be taken to support the use of each type of communication channel for control signalling when using the automated testing scripts.
@@ -183,7 +183,7 @@ Once testing has been completed, the collected energy usage metrics will be avai
 
 Short tests can produce zero energy totals or blank voltage, current and power statistics. See [Collected Energy Usage Metrics](../performance_results/performance_metrics_guide.md#collected-energy-usage-metrics) for details on how to interpret these values.
 
-If the collector receives `ABORT`, it will discard any open measurement and exit with an error, so the collection script will skip automatic parsing. Stopping the collector manually can leave an incomplete raw result file. Remove that file from the raw results directory before parsing manually, as the parser can accept an incomplete file with two or more readings. Previously saved raw result files will remain available on the collection machine.
+Use `control_sender --abort-testing` to cancel the collection session. When the collector receives `ABORT`, it discards any open measurement and exits with an error, so the collection script skips automatic parsing. If the abort cannot be sent, stop the collector manually. This can leave a `.incomplete` file, which the parser skips. Previously saved `.txt` files remain available on the collection machine.
 
 ## Advanced Testing Options
 The following advanced testing options can be enabled by passing the relevant command line arguments to the automated testing scripts:

@@ -566,12 +566,12 @@ Parameters:
 ### control_handler() Function
 Function for handling the control actions based on the control type specified in the `TestParams` structure. The function sends the appropriate command from the testing machine to the collector. For `GETREADY` and `STOP`, it waits for the expected reply using the `control_reply_timeout_ms` field of `TestController`. If the wait expires or the collector sends `ERROR` or an unexpected reply, the function returns an error.
 
-| **Control Type** | **Command** | **Expected Reply** | **When to Use**                                                                                     |
-|------------------|-------------|--------------------|-----------------------------------------------------------------------------------------------------|
-| `1`              | `GETREADY`  | `READY`            | Before running a workload. The collector opens the result file and records its baseline.            |
-| `2`              | `STOP`      | `SAVED`            | After the workload. The collector records a final reading and closes the file.                      |
-| `3`              | `END`       | None               | After the last measurement has been saved.                                                          |
-| `4`              | `ABORT`     | None               | When abandoning the session. The collector discards any active measurement and exits with an error. |
+| **Control Type** | **Command** | **Expected Reply** | **When to Use**                                                                                       |
+| ---------------- | ----------- | ------------------ | ----------------------------------------------------------------------------------------------------- |
+| `1`              | `GETREADY`  | `READY`            | Before running a workload. The collector opens a temporary file and records its initial reading.      |
+| `2`              | `STOP`      | `SAVED`            | After the workload. The collector records a final reading and saves the measurement as a `.txt` file. |
+| `3`              | `END`       | None               | After the last measurement has been saved.                                                            |
+| `4`              | `ABORT`     | None               | When abandoning the session. The collector discards any active measurement and exits with an error.   |
 
 For `END` and `ABORT`, a successful return means that the send completed on the testing device.
 

@@ -135,12 +135,14 @@ The program also allows for some of these parameters to be configured by passing
 | `-c`                   | `--use-custom-eng-control-ports` | Use custom network control ports for energy testing control signalling                       |
 | `-h`                   | `--help`                         | Display the help message                                                                     |
 
+When using `-d` to specify a results directory, ensure that it is on a filesystem that supports hard links. See [Compatible Hardware and Operating Systems](../../README.md#compatible-hardware-and-operating-systems).
+
 ### Collector Program Testing Process
 Once configured, the collector program will wait for incoming control messages from the testing machine.
 
-- `GETREADY` - The testing machine sends this message with the test type, algorithm metadata, run number, and polling interval before the test begins. The collector program displays the received message, creates the result file, and polls the energy meter to establish the time, mWh, and mAh baselines. The collector program then enables periodic polling and sends `READY` to indicate that the test can begin.
+- `GETREADY` - The testing machine sends this message with the test type, algorithm metadata, run number, and polling interval before the test begins. The collector program displays the received message, creates a temporary `.incomplete` file, and polls the energy meter to establish the time, mWh, and mAh baselines. The collector program then enables periodic polling and sends `READY` to indicate that the test can begin.
 
-- `STOP` - The testing machine sends this message after the current test completes. The collector program will finish any poll in progress and write the reading to the current result file. It will then take a final reading and close the result file before sending `SAVED`, which informs the testing machine that it can now request the next measurement.
+- `STOP` - The testing machine sends this message after the current test completes. The collector program will finish any poll in progress, take a final reading and close the temporary file. It then saves the measurement under its final `.txt` filename and sends `SAVED`, which informs the testing machine that it can now request the next measurement.
 
 - `END` - The testing machine sends this message after all measurements have been saved. The collector will end the collection session successfully if no collection error has occurred. If a measurement is still open when the message is received, the collector will discard that measurement and exit with an error as a `STOP` message should have been sent first.
 
@@ -153,7 +155,9 @@ When using serial control signalling, the collector program clears queued input 
 These messages are handled automatically by the `control_sender` program. For details on the message format when sending them directly, please refer to the [Controller API Guide](../developer_information/energy_collector_APIs/controller_api_guide.md#control_handler-function).
 
 ### Results Output
-Results from the testing process will be stored in the specified results directory, with each measurement having its own result file. The result filename includes the test parameters using the format `<test_type>_<test_algs>_<run_num>.txt`. Each measurement must use a unique combination of these values. If the result file already exists, `GETREADY` will fail and the collector will preserve the saved file.
+Results from the testing process will be stored in the specified results directory, with each measurement having its own result file. The result filename includes the test parameters using the format `<test_type>_<test_algs>_<run_num>.txt`. Each measurement must use a unique combination of these values. If the result file already exists, `GETREADY` will fail and the collector will preserve the saved file. If the file is created during the measurement, `STOP` will fail and the collector will preserve the existing file.
+
+A forced stop can leave a `.incomplete` file in the results directory. The parser skips these files. The `.incomplete` suffix adds 11 bytes to the filename, so the final `.txt` filename can be up to 244 bytes on filesystems with a 255-byte filename limit.
 
 ## Control Sender Program Usage
 

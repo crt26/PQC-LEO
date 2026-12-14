@@ -87,7 +87,7 @@ By default, the automated collection script will trigger the parsing system afte
 
 `test_data/results/energy_test_results/pqc_performance_energy_results/machine_x`
 
-If the computational tester is stopped manually and the collector is still running, use `control_sender --abort-testing` from the testing machine to discard the open measurement. If the abort cannot be sent, stop the collector on the collection machine and remove any incomplete file left by the interrupted measurement before parsing manually. For details, please refer to [Running the Energy Usage Testing](../../project_tools_guides/comp_energy_tester_usage_guide.md#running-the-energy-usage-testing).
+If the computational tester is stopped manually and the collector is still running, use `control_sender --abort-testing` from the testing machine to discard the open measurement. If the abort cannot be sent, stop the collector on the collection machine. This can leave a `.incomplete` file, which the parser skips. For details, please refer to [Running the Energy Usage Testing](../../project_tools_guides/comp_energy_tester_usage_guide.md#running-the-energy-usage-testing).
 
 To skip automatic parsing and only output the raw test results, pass the `--disable-result-parsing` flag when launching the collection machine script:
 
