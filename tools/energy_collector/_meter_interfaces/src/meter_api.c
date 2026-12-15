@@ -170,7 +170,7 @@ int meter_poll(MeterDevice *device, MeterReading *poll_data) {
             poll_data->current = tc66c_poll_data.current;
             poll_data->power = tc66c_poll_data.power;
             poll_data->resistance = tc66c_poll_data.resistance;
-            poll_data->temperature = (float)tc66c_poll_data.temp;
+            poll_data->temperature = (double)tc66c_poll_data.temp;
             poll_data->d_plus = tc66c_poll_data.D_plus;
             poll_data->d_minus = tc66c_poll_data.D_minus;
             poll_data->mAh = tc66c_poll_data.G0_mAh + tc66c_poll_data.G1_mAh;

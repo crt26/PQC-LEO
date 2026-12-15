@@ -727,7 +727,7 @@ static int write_energy_reading(MeterDevice *meter_device, EnergyCollection *ene
     // Calculate energy usage relative to the starting meter values
     unsigned int display_mWh = meter_reading.mWh - energy_collection->start_mWh;
     unsigned int display_mAh = meter_reading.mAh - energy_collection->start_mAh;
-    float joules = (float)display_mWh * 3.6f;
+    double joules = (double)display_mWh * 3.6;
 
     // Write out the metrics gathered from the poll to the file, using the reading resolutions of the meter
     int write_exit_code = fprintf(

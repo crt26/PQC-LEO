@@ -42,18 +42,18 @@ typedef struct {
     char Version[TC66C_NAME_LEN];
     char serial_num[12];
     uint32_t sample_runs;
-    float voltage;
-    float current;
-    float power;
-    float resistance;
+    double voltage;
+    double current;
+    double power;
+    double resistance;
     uint32_t G0_maH;
     uint32_t G0_mAh;
     uint32_t G0_mWh;
     uint32_t G1_mAh;
     uint32_t G1_mWh;
     int32_t temp;
-    float D_plus;
-    float D_minus;
+    double D_plus;
+    double D_minus;
 } TC66C_PollData;
 
 // Static AES key for decrypting device messages
