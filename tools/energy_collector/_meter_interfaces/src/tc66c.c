@@ -117,6 +117,22 @@ int tc66c_send_cmd(TC66C_Device *tc66c_device, const char *message) {
 }
 
 //-------------------------------------------------------------------------------------------------------------------------------
+static uint32_t read_packet_field(const uint8_t *field_pointer) {
+    /* Internal helper function for reading a 32-bit field from the decrypted buffer. The TC66C stores its fields as
+       little-endian integers, so the value is built from its individual bytes to avoid depending on the host byte order
+       or the alignment of the buffer. */
+
+    // Combine the four field bytes into a single value, starting with the least significant byte
+    uint32_t field_value = (uint32_t)field_pointer[0];
+    field_value |= (uint32_t)field_pointer[1] << 8;
+    field_value |= (uint32_t)field_pointer[2] << 16;
+    field_value |= (uint32_t)field_pointer[3] << 24;
+
+    return field_value;
+
+}
+
+//-------------------------------------------------------------------------------------------------------------------------------
 static int reorder_packet_blocks(uint8_t *decrypted_buffer) {
     /* Internal helper function for reordering the decrypted buffer based on block tags. If the tc66c_poll function detects
        an incorrectly ordered packet, it will call this function to reorder the blocks before processing. */
@@ -275,22 +291,22 @@ int tc66c_poll(TC66C_Device *tc66c_device, TC66C_PollData *poll_data) {
     poll_data->name[4] = '\0';
     memcpy(poll_data->Version, decrypted_buffer + 8, 4);
     poll_data->Version[4] = '\0';
-    uint32_t sn_raw = *(uint32_t *)(decrypted_buffer + 12);
+    uint32_t sn_raw = read_packet_field(decrypted_buffer + 12);
     snprintf(poll_data->serial_num, sizeof(poll_data->serial_num), "%u", sn_raw);
 
     // Extract the energy metrics from the decrypted buffer
-    poll_data->sample_runs = *(uint32_t *)(decrypted_buffer + 44);
-    poll_data->voltage = *(uint32_t *)(decrypted_buffer + 48) * 1e-4;
-    poll_data->current = *(uint32_t *)(decrypted_buffer + 52) * 1e-5;
-    poll_data->power = *(uint32_t *)(decrypted_buffer + 56) * 1e-4;
-    poll_data->resistance = *(uint32_t *)(decrypted_buffer + 68) * 1e-1;
-    poll_data->G0_mAh = *(uint32_t *)(decrypted_buffer + 72);
-    poll_data->G0_mWh = *(uint32_t *)(decrypted_buffer + 76);
-    poll_data->G1_mAh = *(uint32_t *)(decrypted_buffer + 80);
-    poll_data->G1_mWh = *(uint32_t *)(decrypted_buffer + 84);
-    poll_data->temp = *(int32_t *)(decrypted_buffer + 92);
-    poll_data->D_plus = *(uint32_t *)(decrypted_buffer + 96) * 1e-2;
-    poll_data->D_minus = *(uint32_t *)(decrypted_buffer + 100) * 1e-2;
+    poll_data->sample_runs = read_packet_field(decrypted_buffer + 44);
+    poll_data->voltage = read_packet_field(decrypted_buffer + 48) * 1e-4;
+    poll_data->current = read_packet_field(decrypted_buffer + 52) * 1e-5;
+    poll_data->power = read_packet_field(decrypted_buffer + 56) * 1e-4;
+    poll_data->resistance = read_packet_field(decrypted_buffer + 68) * 1e-1;
+    poll_data->G0_mAh = read_packet_field(decrypted_buffer + 72);
+    poll_data->G0_mWh = read_packet_field(decrypted_buffer + 76);
+    poll_data->G1_mAh = read_packet_field(decrypted_buffer + 80);
+    poll_data->G1_mWh = read_packet_field(decrypted_buffer + 84);
+    poll_data->temp = (int32_t)read_packet_field(decrypted_buffer + 92);
+    poll_data->D_plus = read_packet_field(decrypted_buffer + 96) * 1e-2;
+    poll_data->D_minus = read_packet_field(decrypted_buffer + 100) * 1e-2;
 
     return 0;
 
