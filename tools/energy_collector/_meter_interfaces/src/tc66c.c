@@ -231,6 +231,49 @@ static int reorder_packet_blocks(uint8_t *decrypted_buffer) {
 }
 
 //-------------------------------------------------------------------------------------------------------------------------------
+static int validate_packet_checksums(const uint8_t *decrypted_buffer) {
+    /* Internal helper function for validating the checksum of each 64-byte block in the decrypted buffer. Each block ends
+       with a CRC-16/MODBUS checksum of its first 60 bytes, stored as a little-endian 32-bit field. If any block's calculated
+       checksum does not match its stored checksum, the packet is treated as corrupted and rejected. */
+
+    // Loop through each 64-byte block and validate its checksum
+    for (int i = 0; i < 3; i++) {
+
+        // Define the block pointer for the current block and set the CRC-16/MODBUS initial value
+        const uint8_t *block_pointer = decrypted_buffer + (i * 64);
+        uint16_t calculated_crc = 0xFFFF;
+
+        // Calculate the CRC-16/MODBUS checksum over the first 60 bytes of the block
+        for (int byte_index = 0; byte_index < 60; byte_index++) {
+
+            // Add the current byte into the checksum
+            calculated_crc ^= block_pointer[byte_index];
+
+            // Process each bit of the current byte using the reflected CRC-16/MODBUS polynomial
+            for (int bit = 0; bit < 8; bit++) {
+                if (calculated_crc & 0x0001) {
+                    calculated_crc = (calculated_crc >> 1) ^ 0xA001;
+                }
+                else {
+                    calculated_crc >>= 1;
+                }
+            }
+
+        }
+
+        // Compare the calculated checksum with the checksum stored in the last 4 bytes of the block
+        if (calculated_crc != read_packet_field(block_pointer + 60)) {
+            fprintf(stderr, "[ERROR] - Checksum mismatch in TC66C packet block %d.\n", i + 1);
+            return -1;
+        }
+
+    }
+
+    return 0;
+
+}
+
+//-------------------------------------------------------------------------------------------------------------------------------
 int tc66c_poll(TC66C_Device *tc66c_device, TC66C_PollData *poll_data) {
     /*  Function for polling the TC66C device for data. It retrieves the current voltage, current, power, and temperature 
         readings and stores them in the provided poll_data structure. */
@@ -301,6 +344,12 @@ int tc66c_poll(TC66C_Device *tc66c_device, TC66C_PollData *poll_data) {
             return -1;
         }
 
+    }
+
+    // Ensure that the packet has not been corrupted before extracting any data from it
+    if (validate_packet_checksums(decrypted_buffer) != 0) {
+        fprintf(stderr, "[ERROR] - Invalid TC66C packet checksum.\n");
+        return -1;
     }
 
     // Extract the device details from the decrypted buffer
