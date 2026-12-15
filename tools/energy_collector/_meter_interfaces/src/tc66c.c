@@ -52,6 +52,17 @@ int tc66c_init(TC66C_Device *tc66c_device, const char *serial_port_name) {
     sp_set_stopbits(tc66c_device->serial_port, 2);
     sp_set_flowcontrol(tc66c_device->serial_port, SP_FLOWCONTROL_NONE);
 
+    // Discard any stale bytes left in the serial input buffer from before the port was opened
+    if (sp_flush(tc66c_device->serial_port, SP_BUF_INPUT) != SP_OK) {
+
+        // Output the error message and clean up the serial port before returning
+        fprintf(stderr, "Error: Failed to flush the serial input buffer on port %s\n", serial_port_name);
+        sp_close(tc66c_device->serial_port);
+        sp_free_port(tc66c_device->serial_port);
+        return -1;
+
+    }
+
     // Allocate the AES cipher context used to decrypt TC66C measurement packets.
     tc66c_device->aes_ctx = EVP_CIPHER_CTX_new();
     if (tc66c_device->aes_ctx == NULL) {
@@ -234,6 +245,12 @@ int tc66c_poll(TC66C_Device *tc66c_device, TC66C_PollData *poll_data) {
     const char command[] = "getva";
     uint8_t encrypted_buffer[192];
     uint8_t decrypted_buffer[192];
+
+    // Discard any leftover bytes in the serial input buffer so the read only receives the response to this poll
+    if (sp_flush(tc66c_device->serial_port, SP_BUF_INPUT) != SP_OK) {
+        fprintf(stderr, "[ERROR] - Failed to flush the serial input buffer before polling the TC66C device.\n");
+        return -1;
+    }
 
     // Send the getva command to the TC66C meter 
     int write_status = sp_blocking_write(tc66c_device->serial_port, command, strlen(command), 1000);

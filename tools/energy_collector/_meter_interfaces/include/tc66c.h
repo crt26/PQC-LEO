@@ -111,12 +111,14 @@ int tc66c_send_cmd(TC66C_Device *tc66c_device, const char *message);
 
 /**
  * Polls the TC66C for live telemetry using the getva command.
- * Reads a fixed 192-byte encrypted packet, decrypts it with the current EVP
- * context, and maps decoded fields into TC66C_PollData.
+ * Flushes the serial input buffer before sending the command so that only
+ * the response to this poll is read, then reads a fixed 192-byte encrypted
+ * packet, decrypts it with the current EVP context, and maps decoded fields
+ * into TC66C_PollData.
  *
  * @param tc66c_device Pointer to the initialised TC66C device instance.
  * @param poll_data Output structure populated with decoded readings.
- * @return 0 on success, -1 on validation, decrypt reset, decrypt, or finalize failure.
+ * @return 0 on success, -1 on validation, input flush, decrypt reset, decrypt, or finalize failure.
  */
 int tc66c_poll(TC66C_Device *tc66c_device, TC66C_PollData *poll_data);
 
