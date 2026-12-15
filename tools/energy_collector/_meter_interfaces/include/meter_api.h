@@ -60,10 +60,16 @@ typedef struct {
  *
  * @param type Active meter backend type.
  * @param device_instance Backend-specific device instance pointer.
+ * @param voltage_resolution Number of decimal places the meter reports voltage readings to.
+ * @param current_resolution Number of decimal places the meter reports current readings to.
+ * @param power_resolution Number of decimal places the meter reports power readings to.
  */
 typedef struct {
     MeterType type;
     void *device_instance;
+    int voltage_resolution;
+    int current_resolution;
+    int power_resolution;
 } MeterDevice;
 
 /**

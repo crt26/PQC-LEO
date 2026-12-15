@@ -729,11 +729,14 @@ static int write_energy_reading(MeterDevice *meter_device, EnergyCollection *ene
     unsigned int display_mAh = meter_reading.mAh - energy_collection->start_mAh;
     float joules = (float)display_mWh * 3.6f;
 
-    // Write out the metrics gathered from the poll to the file
+    // Write out the metrics gathered from the poll to the file, using the reading resolutions of the meter
     int write_exit_code = fprintf(
         energy_collection->metrics_file,
-        "Voltage: %.2f V | Current: %.2f A | Power: %.2f W | mWh: %u | mAh: %u | Joules: %.2f | Elapsed Time: %f ms\n",
-        meter_reading.voltage, meter_reading.current, meter_reading.power, display_mWh, display_mAh, joules, elapsed_time_ms
+        "Voltage: %.*f V | Current: %.*f A | Power: %.*f W | mWh: %u | mAh: %u | Joules: %.2f | Elapsed Time: %f ms\n",
+        meter_device->voltage_resolution, meter_reading.voltage,
+        meter_device->current_resolution, meter_reading.current,
+        meter_device->power_resolution, meter_reading.power,
+        display_mWh, display_mAh, joules, elapsed_time_ms
     );
 
     // Set the function return code based on how the write went
