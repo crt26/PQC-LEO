@@ -156,11 +156,25 @@ int parse_args(TestParams *test_params, ControllerInterfaces *controller_interfa
 
             case 'T':
 
+                // Ensure that the test type is not empty and does not contain message delimiters, path separators or line breaks
+                if (optarg[0] == '\0' || strpbrk(optarg, ":/\r\n") != NULL) {
+                    fprintf(stderr, "[ERROR] - Invalid test type: it cannot be empty or contain ':', '/' or line breaks.\n");
+                    output_help();
+                    return -1;
+                }
+
                 // Store the passed test type
                 test_params->test_type = optarg;
                 break;
 
             case 'A':
+
+                // Ensure that the test algorithms are not empty and do not contain message delimiters, path separators or line breaks
+                if (optarg[0] == '\0' || strpbrk(optarg, ":/\r\n") != NULL) {
+                    fprintf(stderr, "[ERROR] - Invalid test algorithms: they cannot be empty or contain ':', '/' or line breaks.\n");
+                    output_help();
+                    return -1;
+                }
 
                 // Store the passed test algorithms
                 test_params->test_algs = optarg;
@@ -170,10 +184,11 @@ int parse_args(TestParams *test_params, ControllerInterfaces *controller_interfa
 
                 // Convert the run number and capture where the conversion stopped
                 char *run_num_end_ptr;
+                errno = 0;
                 long captured_run_num = strtol(optarg, &run_num_end_ptr, 10);
 
                 // Ensure that the whole argument is a valid integer that is greater than 0
-                if (*run_num_end_ptr != '\0' || captured_run_num <= 0 || captured_run_num > INT_MAX) {
+                if (*run_num_end_ptr != '\0' || errno == ERANGE || captured_run_num <= 0 || captured_run_num > INT_MAX) {
                     fprintf(stderr, "[ERROR] - Invalid run number. It must be a positive integer.\n");
                     output_help();
                     return -1;
@@ -195,13 +210,36 @@ int parse_args(TestParams *test_params, ControllerInterfaces *controller_interfa
                     return -1;
                 }
 
+                // Reject negative values before conversion so inputs such as "-0" are not accepted as zero
+                const char *polling_rate_start = optarg + strspn(optarg, " \t\r\n\v\f");
+                if (*polling_rate_start == '-') {
+                    fprintf(stderr, "[ERROR] - Invalid polling rate: %s. It must be a positive number or 0.\n", optarg);
+                    output_help();
+                    return -1;
+                }
+
                 // Convert the polling rate to a double and capture where the conversion stopped
                 char *polling_rate_end;
+                errno = 0;
                 double captured_polling_rate = strtod(optarg, &polling_rate_end);
 
-                // Ensure that the whole argument is a valid finite number that is 0 or above
-                if (polling_rate_end == optarg || *polling_rate_end != '\0' || !isfinite(captured_polling_rate) || captured_polling_rate < 0.0) {
+                // Ensure a value was parsed and no invalid trailing characters remain
+                if (polling_rate_end == optarg || *polling_rate_end != '\0') {
                     fprintf(stderr, "[ERROR] - Invalid polling rate: %s. It must be a positive number or 0.\n", optarg);
+                    output_help();
+                    return -1;
+                }
+
+                // Ensure that the polling rate is a finite number within range that is 0 or above
+                if (errno == ERANGE || !isfinite(captured_polling_rate) || captured_polling_rate < 0.0) {
+                    fprintf(stderr, "[ERROR] - Invalid polling rate: %s. It must be a positive number or 0.\n", optarg);
+                    output_help();
+                    return -1;
+                }
+
+                // Ensure the polling rate is below the maximum supported by the energy collector
+                if (captured_polling_rate >= UINT_MAX / 1000.0) {
+                    fprintf(stderr, "[ERROR] - Invalid polling rate: %s. It must be below %.3f milliseconds.\n", optarg, UINT_MAX / 1000.0);
                     output_help();
                     return -1;
                 }
@@ -362,6 +400,13 @@ int parse_args(TestParams *test_params, ControllerInterfaces *controller_interfa
 
         }
         
+    }
+
+    // Ensure that no unexpected positional arguments were provided
+    if (optind < argc) {
+        fprintf(stderr, "[ERROR] - Unexpected command line argument: %s\n", argv[optind]);
+        output_help();
+        return -1;
     }
 
     // Ensure that if testing params have been set, that the control type is set to start test

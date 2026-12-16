@@ -78,6 +78,13 @@ void parse_args(int argc, char *argv[], int *display_welcome, int *prompt_for_re
 
             case 'd':
             
+                // Ensure that the provided directory path is not empty
+                if (optarg[0] == '\0') {
+                    fprintf(stderr, "[ERROR] - Results directory path cannot be empty.\n");
+                    output_help();
+                    exit(1);
+                }
+
                 // Ensure that the provided directory path fits in the results directory buffer
                 if (strlen(optarg) >= sizeof(results_dir)) {
                     fprintf(stderr, "[ERROR] - Results directory path is too long (maximum %zu characters).\n", sizeof(results_dir) - 1);
@@ -128,6 +135,13 @@ void parse_args(int argc, char *argv[], int *display_welcome, int *prompt_for_re
 
         }
         
+    }
+
+    // Ensure that no unexpected positional arguments were provided
+    if (optind < argc) {
+        fprintf(stderr, "[ERROR] - Unexpected command line argument: %s\n", argv[optind]);
+        output_help();
+        exit(1);
     }
 
 }
@@ -525,9 +539,21 @@ int get_ready_parser(char *message, ControlCommand *get_ready_command) {
         }
     }
 
+    // Convert the run number and capture where the conversion stopped
+    char *run_num_end_ptr;
+    errno = 0;
+    long captured_run_num = strtol(message_elements[2], &run_num_end_ptr, 10);
+
+    // Ensure that the whole run number is a valid integer that is greater than 0
+    if (*run_num_end_ptr != '\0' || errno == ERANGE || captured_run_num <= 0 || captured_run_num > INT_MAX) {
+        fprintf(stderr, "[ERROR] - Invalid run number received in GETREADY message: %s\n", message_elements[2]);
+        free_message_elements(message_elements, element_count);
+        return -1;
+    }
+
     // Set the filename based on the received GETREADY message parameters then store its length
     char filename[512];
-    int filename_length = snprintf(filename, sizeof(filename), "%s_%s_%s.txt", message_elements[0], message_elements[1], message_elements[2]);
+    int filename_length = snprintf(filename, sizeof(filename), "%s_%s_%ld.txt", message_elements[0], message_elements[1], captured_run_num);
 
     // Ensure that the filename length is valid and does not exceed the buffer size
     if (filename_length < 0 || (size_t)filename_length >= sizeof(filename)) {

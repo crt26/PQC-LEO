@@ -152,6 +152,13 @@ void parse_args(int argc, char *argv[], int *display_welcome) {
 
     }
 
+    // Ensure that no unexpected positional arguments were provided
+    if (optind < argc) {
+        fprintf(stderr, "[ERROR] - Unexpected command line argument: %s\n", argv[optind]);
+        output_help();
+        exit(1);
+    }
+
 }
 
 //-------------------------------------------------------------------------------------------------------------------------------
@@ -177,8 +184,9 @@ int int_checker(char *input, int *int_param, char *param_name) {
     }
 
     // Convert the input to a long variable type and ensure that it fits within the int range
+    errno = 0;
     long captured_value = strtol(input, NULL, 10);
-    if (captured_value > INT_MAX) {
+    if (errno == ERANGE || captured_value > INT_MAX) {
         printf("[WARNING] - The number of %s is too large (maximum %d)\n", param_name, INT_MAX);
         return -1;
     }
@@ -492,6 +500,7 @@ void get_test_options(TestParams *test_params) {
 
         // Convert the input to a double and validate that the entire input is numeric
         char *polling_rate_end_ptr = NULL;
+        errno = 0;
         captured_polling_rate = strtod(polling_rate_start_ptr, &polling_rate_end_ptr);
 
         // Skip trailing whitespace after the parsed number
@@ -506,8 +515,14 @@ void get_test_options(TestParams *test_params) {
         }
 
         // Check if the input is a valid finite positive float or 0
-        if (!isfinite(captured_polling_rate) || captured_polling_rate < 0.0) {
+        if (errno == ERANGE || !isfinite(captured_polling_rate) || captured_polling_rate < 0.0) {
             printf("[WARNING] - Invalid polling rate. It must be a positive float or 0 for no delays between polls.\n");
+            continue;
+        }
+
+        // Ensure the polling rate is below the maximum supported by the energy collector
+        if (captured_polling_rate >= UINT_MAX / 1000.0) {
+            printf("[WARNING] - Invalid polling rate. It must be below %.3f milliseconds.\n", UINT_MAX / 1000.0);
             continue;
         }
 
