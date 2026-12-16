@@ -598,7 +598,7 @@ class EnergyAverager:
             default column headers from the per-run energy results. It creates new 
             column headers for the condensed dataframe, including min, max, average, 
             and standard deviation for poll metrics, totals for total metrics, and
-            the total record and poll sample counts. """
+            the total record, poll sample, and unique sample counts. """
 
         # Find the first metrics column index to know where the actual results start from
         first_metric_col_index = None
@@ -628,6 +628,7 @@ class EnergyAverager:
         # Add the total energy reading count and poll sample counts columns to the end of the headers list
         condensed_col_headers.append("Total Record Count")
         condensed_col_headers.append("Poll Sample Count")
+        condensed_col_headers.append("Unique Sample Count")
 
         return condensed_col_headers
     
@@ -638,7 +639,9 @@ class EnergyAverager:
             group define the measurement boundaries. Totals are calculated as the
             final reading minus the initial reading. The periodic readings between
             them are used to calculate the minimum, maximum, average and standard
-            deviation for each poll metric. """
+            deviation for each poll metric. The number of periodic readings that
+            differ from the reading before them is also recorded as the unique
+            sample count. """
         
         # Create the column headers for the condensed dataframe
         df_col_headers = run_df.columns.to_list()
@@ -663,6 +666,10 @@ class EnergyAverager:
             total_records_count = len(group_df)
             condensed_row["Poll Sample Count"] = poll_records_count
             condensed_row["Total Record Count"] = total_records_count
+
+            # Count the periodic readings where any poll metric differs from the previous periodic reading
+            unique_sample_count = poll_cols_df.ne(poll_cols_df.shift()).any(axis=1).sum()
+            condensed_row["Unique Sample Count"] = int(unique_sample_count)
 
             # Calculate the condensed values for the poll metrics if there is enough records
             if poll_records_count > 0:
