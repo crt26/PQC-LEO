@@ -239,11 +239,21 @@ function setup_base_env() {
 function get_machine_num() {
     # Helper function for getting the machine-ID from the user to assign to the test results
 
+    # Declare the read exit status for the user prompts
+    local exit_status
+
     # Prompt the user for the machine number to be assigned to the results
     while true; do
 
         # Get the machine-ID from the user
         read -p "What machine-ID would you like to assign to these results? - " user_response
+        exit_status=$?
+
+        # Ensure that the input was read in successfully
+        if [ "$exit_status" -ne 0 ] && [ -z "$user_response" ]; then
+            echo "[ERROR] - Unable to read the machine-ID." >&2
+            exit 1
+        fi
         
         # Check that the input from the user is a valid integer and store it
         if [[ "$user_response" =~ ^[0-9]+$ ]]; then
@@ -265,6 +275,9 @@ function handle_machine_id_clash() {
     # Helper function for handling the clash of pre-existing results for the machine-ID being already present when assigning the 
     # machine-ID for the results. It prompts the user to either replace the old results or assign a new machine-ID.
 
+    # Declare the read exit status for the user prompts
+    local exit_status
+
     # Prompt the user for their choice until a valid response is given
     while true; do
 
@@ -275,6 +288,13 @@ function handle_machine_id_clash() {
 
         # Read in the user's response
         read -p "Please select an option (1-2): " user_response
+        exit_status=$?
+
+        # Ensure that the input was read in successfully
+        if [ "$exit_status" -ne 0 ] && [ -z "$user_response" ]; then
+            echo "[ERROR] - Unable to read the Machine-ID clash option." >&2
+            exit 1
+        fi
 
         # Determine the action based on the user's response
         case $user_response in
@@ -315,6 +335,9 @@ function get_collection_options() {
     # of energy testing to be performed, the machine-ID to assign to the results, and the number of test runs to perform. The 
     # function validates the user input and sets the relevant global variables based on the responses.
 
+    # Declare the read exit status for the user prompts
+    local exit_status
+
     # Output the current task to the terminal
     echo -e "----------------------------"
     echo "Configure Collection Options"
@@ -331,6 +354,13 @@ function get_collection_options() {
         echo "3) TLS Operations Energy Testing"
         echo "4) Custom Option"
         read -p "Please select collection type (1-4): " collection_response
+        exit_status=$?
+
+        # Ensure that the input was read in successfully
+        if [ "$exit_status" -ne 0 ] && [ -z "$collection_response" ]; then
+            echo "[ERROR] - Unable to read the collection type." >&2
+            exit 1
+        fi
 
         # Determine the testing type based on the users response
         case $collection_response in
@@ -357,9 +387,32 @@ function get_collection_options() {
                 break;;
 
             4)  
-                # Set the collection type variable to custom option and prompt the user to enter a custom name for the collection type
+                # Set the collection type variable to custom option
                 collection_type=4
-                read -p "Please enter a name for this collection type: " custom_collection_name
+
+                # Prompt the user to enter a custom name for the collection type until a valid name is given
+                while true; do
+
+                    # Prompt the user for the custom name and capture the read exit status
+                    read -p "Please enter a name for this collection type: " custom_collection_name
+                    exit_status=$?
+
+                    # Ensure that the input was read in successfully
+                    if [ "$exit_status" -ne 0 ] && [ -z "$custom_collection_name" ]; then
+                        echo "[ERROR] - Unable to read the custom collection name." >&2
+                        exit 1
+                    fi
+
+                    # Ensure that the custom name is not empty and does not contain path separators
+                    if [[ -z "$custom_collection_name" || "$custom_collection_name" == */* ]]; then
+                        echo -e "[WARNING] - Invalid collection name, it cannot be empty or contain '/'.\n"
+                    else
+                        break
+                    fi
+
+                done
+
+                # Output the selected custom collection type and set the result directory name
                 echo -e "\nCollection type set to $custom_collection_name\n"
                 result_dir_name="${custom_collection_name// /_}_energy_results" # Replace spaces with underscores for the result directory name
                 break;;
@@ -384,6 +437,13 @@ function get_collection_options() {
 
         # Prompt the user for their response and read it in
         read -p "Do you wish to assign a custom Machine-ID to the energy usage results? [y/n] - " machine_id_response
+        exit_status=$?
+
+        # Ensure that the input was read in successfully
+        if [ "$exit_status" -ne 0 ] && [ -z "$machine_id_response" ]; then
+            echo "[ERROR] - Unable to read the custom Machine-ID response." >&2
+            exit 1
+        fi
 
         # Determine what action to take based on the user's response
         case $machine_id_response in
@@ -416,6 +476,13 @@ function get_collection_options() {
 
         # Prompt the user for their response and read it in
         read -p "Enter the number of test runs required: " user_run_num
+        exit_status=$?
+
+        # Ensure that the input was read in successfully
+        if [ "$exit_status" -ne 0 ] && [ -z "$user_run_num" ]; then
+            echo "[ERROR] - Unable to read the number of test runs." >&2
+            exit 1
+        fi
 
         # Check if the input is a valid integer and store it if valid
         if [[ "$user_run_num" =~ ^[1-9][0-9]*$ ]]; then
