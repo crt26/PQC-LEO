@@ -38,6 +38,7 @@ typedef struct {
     unsigned int previous_mAh;
     unsigned int previous_mWh;
     struct timespec start_time;
+    struct timespec next_poll_time;
 } EnergyCollection;
 
 // Struct for defining the format of the meter type options presented to the user during setup

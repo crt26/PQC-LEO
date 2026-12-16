@@ -807,23 +807,30 @@ static int publish_metrics_file(EnergyCollection *energy_collection) {
 
 //------------------------------------------------------------------------------------------------------------------------------
 static int calculate_next_poll_time(useconds_t polling_rate, struct timespec *next_poll_time) {
-    /*  Helper function for calculating the time of the next meter poll. It adds the polling interval in microseconds to
-        the current time and stores the deadline in next_poll_time for pthread_cond_timedwait(). It returns 0 on success
-        or -1 if the current time could not be read. */
+    /*  Helper function for calculating the time of the next meter poll. It advances the deadline stored in next_poll_time
+        by the polling interval in microseconds, so that polls follow a fixed schedule from the first reading. Any deadlines
+        that have already passed are skipped so the next deadline is always in the future. It returns 0 on success or -1 if
+        the current time could not be read. */
 
-    // Capture the current time so that it can be used to calculate what time the next poll should be
-    if (clock_gettime(CLOCK_MONOTONIC, next_poll_time) != 0) {
+    // Capture the current time so that any deadlines that have already passed can be skipped
+    struct timespec current_time;
+    if (clock_gettime(CLOCK_MONOTONIC, &current_time) != 0) {
         fprintf(stderr, "[ERROR] - Failed to get the clock when calculating time to wait till next poll\n");
         return -1;
     }
 
-    // Add the interval time to the current time to calculate the time of next poll (after converting seconds/nanoseconds)
-    next_poll_time->tv_sec += (time_t)(polling_rate / 1000000);
-    next_poll_time->tv_nsec += (long)((polling_rate % 1000000) * 1000);
+    // Advance the deadline by the polling interval until it is later than the current time
+    do {
 
-    // Carry any whole second from the nanoseconds field into the seconds field before returning
-    next_poll_time->tv_sec += next_poll_time->tv_nsec / 1000000000;
-    next_poll_time->tv_nsec %= 1000000000;
+        // Add the interval time to the previous deadline to calculate the time of next poll (after converting seconds/nanoseconds)
+        next_poll_time->tv_sec += (time_t)(polling_rate / 1000000);
+        next_poll_time->tv_nsec += (long)((polling_rate % 1000000) * 1000);
+
+        // Carry any whole second from the nanoseconds field into the seconds field
+        next_poll_time->tv_sec += next_poll_time->tv_nsec / 1000000000;
+        next_poll_time->tv_nsec %= 1000000000;
+
+    } while (next_poll_time->tv_sec < current_time.tv_sec || (next_poll_time->tv_sec == current_time.tv_sec && next_poll_time->tv_nsec <= current_time.tv_nsec));
 
     return 0;
 
@@ -900,6 +907,21 @@ void *collect_energy_metrics_thread(void *arg) {
                         break;
                     }
 
+                    // Schedule the first periodic poll from the time of the initial reading if a polling interval has been set
+                    if (energy_collection.polling_rate != 0) {
+
+                        // Set the next poll time to the start time
+                        energy_collection.next_poll_time = energy_collection.start_time;
+
+                        // Calculate the next poll time based on the polling interval and ensure that it is in the future
+                        if (calculate_next_poll_time(energy_collection.polling_rate, &energy_collection.next_poll_time) != 0) {
+                            close_metrics_file(&energy_collection, 1);
+                            command_exit_code = -1;
+                            break;
+                        }
+                        
+                    }
+
                     // Begin polling once the baseline has been saved
                     poll_meter = 1;
                     break;
@@ -958,22 +980,12 @@ void *collect_energy_metrics_thread(void *arg) {
         // Check if a polling interval has been set and if no command is pending, wait before next poll
         if (energy_collection.polling_rate != 0) {
 
-            // Calculate the clock time for the next poll
-            struct timespec next_poll_time;
-            if (calculate_next_poll_time(energy_collection.polling_rate, &next_poll_time) != 0) {
-
-                // Discard the measurement and stop if the polling interval cannot be maintained
-                close_metrics_file(&energy_collection, 1);
-                exit(EXIT_FAILURE);
-
-            }
-
-            // Wait until either the next poll time has been reached or command has been submitted (releasing the control lock as well)
+            // Wait until either the next scheduled poll time has been reached or command has been submitted (releasing the control lock as well)
             int end_wait = 0;
             while (!command_pending && end_wait == 0) {
-                end_wait = pthread_cond_timedwait(&control_changed, &control_lock, &next_poll_time);
+                end_wait = pthread_cond_timedwait(&control_changed, &control_lock, &energy_collection.next_poll_time);
             }
-        
+
         }
 
         // Handle the command at the top of the loop before starting another poll if a command is pending
@@ -990,6 +1002,18 @@ void *collect_energy_metrics_thread(void *arg) {
             close_metrics_file(&energy_collection, 1);
             poll_read_failed = 1;
             poll_meter = 0;
+
+        }
+        else if (energy_collection.polling_rate != 0) {
+
+            // Advance the poll schedule to the next deadline now that the reading has been taken
+            if (calculate_next_poll_time(energy_collection.polling_rate, &energy_collection.next_poll_time) != 0) {
+
+                // Discard the measurement and stop if the polling interval cannot be maintained
+                close_metrics_file(&energy_collection, 1);
+                exit(EXIT_FAILURE);
+
+            }
 
         }
 
