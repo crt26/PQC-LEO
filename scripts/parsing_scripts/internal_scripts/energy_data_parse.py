@@ -25,6 +25,7 @@ excluded from the parsed results and listed in a parsing issues log within the m
 
 #------------------------------------------------------------------------------------------------------------------------------
 import pandas as pd
+import math
 import re
 import os
 import sys
@@ -123,14 +124,14 @@ def read_in_energy_data(result_filepath, parsing_error_log):
         are excluded from the parsed results. The values of each reading are extracted using their field labels, and result
         files containing a malformed reading are handled in the same way. """
 
-    # Define the expected field labels for each reading in the order they are stored in the extracted results
-    field_labels = ["Voltage", "Current", "Power", "mWh", "mAh", "Joules", "Elapsed Time"]
+    # Define the expected field labels and units for each reading, in the order they are stored in the extracted results
+    field_labels = {"Voltage": "V", "Current": "A", "Power": "W", "mWh": "", "mAh": "", "Joules": "", "Elapsed Time": "ms"}
 
     # Declare the extracted results list for storing the extracted data from the result file
     extracted_results = []
 
     # Open the target result file and loop through each line to process the data
-    with open(result_filepath, "r") as lines: 
+    with open(result_filepath, "r") as lines:
         for line_number, current_line in enumerate(lines, start=1):
 
             # Declare the line data dictionary to store the current line's result values against their field labels
@@ -150,20 +151,25 @@ def read_in_energy_data(result_filepath, parsing_error_log):
                 label, separator, value_text = field.partition(":")
                 label = label.strip()
                 value_parts = value_text.split()
+                unit_text = " ".join(value_parts[1:])
 
-                # Check if the label is expected, has not already been read, and has a value
-                if separator and label in field_labels and label not in line_data and value_parts:
+                # Mark the result data element as invalid until its label, value, and unit have been checked
+                valid_field = False
 
-                    # Attempt to convert the value to a float and store it under its label, marking it as invalid if it is not numeric
-                    try:
-                        line_data[label] = float(value_parts[0])
-                        valid_field = True
+                # Check if the label is expected and has not already been read
+                if separator and label in field_labels and label not in line_data:
 
-                    except ValueError:
-                        valid_field = False
+                    # Check if the label has a value followed only by its expected unit
+                    if value_parts and unit_text == field_labels[label]:
 
-                else:
-                    valid_field = False
+                        # Attempt to convert the value to a float and store it under its label, marking it as invalid if it is not a finite number
+                        try:
+                            field_value = float(value_parts[0])
+                            line_data[label] = field_value
+                            valid_field = math.isfinite(field_value)
+
+                        except ValueError:
+                            valid_field = False
 
                 # Check if the result data element is invalid and exclude the result file if it is
                 if not valid_field:

@@ -19,12 +19,13 @@ typedef enum {
     CONTROL_END
 } ControlAction;
 
-// Struct for storing the command and the file and polling settings supplied by GETREADY
+// Struct for storing the command, the file and polling settings supplied by GETREADY, and the time STOP was received
 typedef struct {
     ControlAction action;
     char output_filepath[METRICS_FILEPATH_SIZE];
     char temp_filepath[METRICS_FILEPATH_SIZE];
     useconds_t polling_rate;
+    struct timespec received_time;
 } ControlCommand;
 
 // Struct for storing the metrics file and the starting values for the current operation on the collection thread
@@ -39,6 +40,7 @@ typedef struct {
     unsigned int previous_mWh;
     struct timespec start_time;
     struct timespec next_poll_time;
+    struct timespec last_reading_time;
 } EnergyCollection;
 
 // Struct for defining the format of the meter type options presented to the user during setup

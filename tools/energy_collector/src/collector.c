@@ -618,8 +618,13 @@ void *control_listener_thread(void *arg) {
             ControlCommand stop_command;
             stop_command.action = CONTROL_STOP;
 
-            // Submit the STOP command to the collection thread to and capture the command exit code
-            command_exit_code = submit_control_command(&stop_command);
+            // Record the time STOP was received so the collection thread can ensure the final reading is taken after it
+            if (clock_gettime(CLOCK_MONOTONIC, &stop_command.received_time) == 0) {
+                command_exit_code = submit_control_command(&stop_command);
+            }
+            else {
+                fprintf(stderr, "[ERROR] - Failed to get the clock when receiving the STOP command.\n");
+            }
             printf("[NOTICE] - Received STOP command, stopping energy metrics collection...\n\n");
 
             // Define the reply message as SAVED
@@ -719,6 +724,9 @@ static int write_energy_reading(MeterDevice *meter_device, EnergyCollection *ene
     // Keep the last valid counters so the next poll can detect a decrease before subtraction
     energy_collection->previous_mWh = meter_reading.mWh;
     energy_collection->previous_mAh = meter_reading.mAh;
+
+    // Keep the time of the reading so STOP can determine whether it was taken after STOP was received
+    energy_collection->last_reading_time = current_time;
 
     // Calculate elapsed time in milliseconds since the first reading
     double elapsed_time_ms = (double)(current_time.tv_sec - energy_collection->start_time.tv_sec) * 1000.0
@@ -846,7 +854,6 @@ void *collect_energy_metrics_thread(void *arg) {
     EnergyCollection energy_collection = {0};
     int poll_meter = 0;
     int poll_read_failed = 0;
-    int final_reading_taken = 0;
 
     // Loop to handle control commands and collect energy metrics until testing is complete
     pthread_mutex_lock(&control_lock);
@@ -874,7 +881,6 @@ void *collect_energy_metrics_thread(void *arg) {
 
                     // Stop polling and ensure the previous operation closed its file without a polling failure
                     poll_meter = 0;
-                    final_reading_taken = 0;
                     if (poll_read_failed || energy_collection.metrics_file != NULL) {
                         command_exit_code = -1;
                         break;
@@ -939,11 +945,23 @@ void *collect_energy_metrics_thread(void *arg) {
                         break;
                     }
 
-                    // Take a fresh final reading if the last poll did not overlap with STOP arriving
-                    if (!final_reading_taken) {
+                    // Set the last reading time and the time STOP was received for comparison
+                    struct timespec last_reading_time = energy_collection.last_reading_time;
+                    struct timespec stop_time = control_command.received_time;
+                    int reading_before_stop;
+
+                    // Determine if the last reading was taken before or at the same time STOP was received, only comparing nanoseconds if the seconds are equal
+                    if (last_reading_time.tv_sec != stop_time.tv_sec) {
+                        reading_before_stop = last_reading_time.tv_sec < stop_time.tv_sec;
+                    }
+                    else {
+                        reading_before_stop = last_reading_time.tv_nsec <= stop_time.tv_nsec;
+                    }
+
+                    // Take a fresh final reading unless the last reading was taken after STOP was received
+                    if (reading_before_stop) {
                         command_exit_code = write_energy_reading(meter_device, &energy_collection, 0);
                     }
-                    final_reading_taken = 0;
 
                     // Close the file before the listener sends SAVED
                     if (close_metrics_file(&energy_collection, command_exit_code != 0) != 0) {
@@ -1026,9 +1044,6 @@ void *collect_energy_metrics_thread(void *arg) {
 
         // Lock the control lock so that shared control variables can be checked during poll wait
         pthread_mutex_lock(&control_lock);
-
-        // Use the reading as the final reading if a command arrived while it was being taken
-        final_reading_taken = poll_meter && command_pending;
 
     }
 

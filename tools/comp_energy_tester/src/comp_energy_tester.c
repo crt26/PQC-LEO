@@ -426,7 +426,12 @@ void get_test_options(TestParams *test_params) {
 
         // Prompt the user for the energy meter polling rate to be used during testing
         printf("Enter the energy meter polling rate in milliseconds (0 for no delays between polls): ");
-        fgets(input, sizeof(input), stdin);
+
+        // Read the polling rate input and exit if it cannot be read
+        if (fgets(input, sizeof(input), stdin) == NULL) {
+            fprintf(stderr, "[ERROR] - Failed to read the polling rate input.\n");
+            exit(1);
+        }
 
         // Ensure the whole line was read, discarding the rest of the line if the input was too long
         if (strchr(input, '\n') == NULL && !feof(stdin)) {
