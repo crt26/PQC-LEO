@@ -78,6 +78,20 @@ void parse_args(int argc, char *argv[], int *display_welcome, int *prompt_for_re
 
             case 'd':
             
+                // Ensure that the provided directory path is not empty
+                if (optarg[0] == '\0') {
+                    fprintf(stderr, "[ERROR] - Results directory path cannot be empty.\n");
+                    output_help();
+                    exit(1);
+                }
+
+                // Ensure that the provided directory path fits in the results directory buffer
+                if (strlen(optarg) >= sizeof(results_dir)) {
+                    fprintf(stderr, "[ERROR] - Results directory path is too long (maximum %zu characters).\n", sizeof(results_dir) - 1);
+                    output_help();
+                    exit(1);
+                }
+
                 // Store the provided results directory path in the global variable
                 strncpy(results_dir, optarg, sizeof(results_dir) - 1);
                 results_dir[sizeof(results_dir) - 1] = '\0';
@@ -123,6 +137,13 @@ void parse_args(int argc, char *argv[], int *display_welcome, int *prompt_for_re
         
     }
 
+    // Ensure that no unexpected positional arguments were provided
+    if (optind < argc) {
+        fprintf(stderr, "[ERROR] - Unexpected command line argument: %s\n", argv[optind]);
+        output_help();
+        exit(1);
+    }
+
 }
 
 //------------------------------------------------------------------------------------------------------------------------------ 
@@ -150,8 +171,7 @@ int configure_controller(TestController *test_controller) {
 
         // Check if a control port name was returned
         if (control_port_name == NULL) {
-            fprintf(stderr, "[ERROR] - No serial ports are available, please verify connectivity\n");
-            free(control_port_name);
+            fprintf(stderr, "[ERROR] - Failed to select a serial port.\n");
             exit(1);
         }
 
@@ -186,11 +206,15 @@ int configure_controller(TestController *test_controller) {
 
         // Get the local and remote IP addresses to be used for the network controller
         printf("Configure the local device listening IP:\n");
-        get_ip_address(local_ip, sizeof(local_ip));
+        if (get_ip_address(local_ip, sizeof(local_ip)) != 0) {
+            return -1;
+        }
         printf("\n");
 
         printf("Configure the remote device listening IP:\n");
-        get_ip_address(remote_ip, sizeof(remote_ip));
+        if (get_ip_address(remote_ip, sizeof(remote_ip)) != 0) {
+            return -1;
+        }
         printf("\n");
 
         // Determine if the user needs to be prompted for the custom local and remote port numbers
@@ -282,14 +306,29 @@ static MeterType prompt_meter_type(void) {
         }
         printf("Enter meter type selection: ");
 
-        // Read in the user input and convert to a integer
+        // Read in the user input and verify that it was read successfully
         char input[16];
-        fgets(input, sizeof(input), stdin);
-        input[strcspn(input, "\n")] = '\0';
-        int selection = atoi(input);
+        int input_status = read_input_line(input, sizeof(input));
 
-        // Ensure that the selection integer is valid and within the range of available meter type options
-        if (selection < 1 || selection > (int)total_meter_types) {
+        // Return an error if the input could not be read
+        if (input_status == -1) {
+            fprintf(stderr, "[ERROR] - Failed to read the meter type selection input.\n");
+            return METER_TYPE_UNKNOWN;
+        }
+
+        // Treat input that was too long as an invalid selection
+        if (input_status == 1) {
+            fprintf(stderr, "\n[WARNING] - Invalid meter type selection input. The input is too long.\n\n");
+            continue;
+        }
+
+        // Convert the user input to an integer and skip any trailing whitespace
+        char *selection_end_ptr;
+        long selection = strtol(input, &selection_end_ptr, 10);
+        selection_end_ptr += strspn(selection_end_ptr, " \t\r\n\v\f");
+
+        // Ensure the entire input is a selection number within the range of available meter type options
+        if (*selection_end_ptr != '\0' || selection < 1 || selection > (long)total_meter_types) {
             fprintf(stderr, "\n[WARNING] - Invalid meter type selection input: %s\n\n", input);
             continue;
         }
@@ -322,9 +361,20 @@ int setup_env(TestController *test_controller, MeterDevice *meter_device, int pr
         printf("Available controller communication methods:\n1: Serial (UART)\n2: Network\n");
         printf("Enter method selection (1/2): ");
         char input[16];
-        fgets(input, sizeof(input), stdin);
-        input[strcspn(input, "\n")] = '\0';
+        int input_status = read_input_line(input, sizeof(input));
         printf("\n");
+
+        // Return an error if the input could not be read
+        if (input_status == -1) {
+            fprintf(stderr, "[ERROR] - Failed to read the control method selection input.\n");
+            return -1;
+        }
+
+        // Treat input that was too long as an invalid selection
+        if (input_status == 1) {
+            fprintf(stderr, "\n[WARNING] - Invalid selection input. The input is too long.\n\n");
+            continue;
+        }
 
         // Determine the control type based on the user input and set it in the TestController struct
         if (strcmp(input, "1") == 0) {
@@ -366,8 +416,7 @@ int setup_env(TestController *test_controller, MeterDevice *meter_device, int pr
 
     // Check if a control port name was returned
     if (control_port_name == NULL) {
-        fprintf(stderr, "[ERROR] - No serial ports are available, please verify connectivity\n");
-        free(control_port_name);
+        fprintf(stderr, "[ERROR] - Failed to select a serial port.\n");
         exit(1);
     }
 
@@ -395,14 +444,21 @@ int setup_env(TestController *test_controller, MeterDevice *meter_device, int pr
             // Prompt the user for the name of the results directory to store the energy metrics in
             char input[256];
             printf("Enter the name of the directory to store results in: ");
+            int input_status = read_input_line(input, sizeof(input));
 
-            // Ensure that the input is read successfully and handle the case where it is not
-            if (fgets(input, sizeof(input), stdin) == NULL) {
+            // Return an error if the input could not be read
+            if (input_status == -1) {
                 fprintf(stderr, "[ERROR] - Failed to read results directory name.\n");
                 return -1;
             }
-            input[strcspn(input, "\n")] = '\0';
 
+            // Ensure that the results directory name fitted in the input buffer
+            if (input_status == 1) {
+                fprintf(stderr, "[WARNING] - Results directory name is too long.\n");
+                continue;
+            }
+
+            // Ensure that the results directory name is not empty
             if (input[0] == '\0') {
                 fprintf(stderr, "[WARNING] - Results directory name cannot be empty.\n");
                 continue;
@@ -483,9 +539,21 @@ int get_ready_parser(char *message, ControlCommand *get_ready_command) {
         }
     }
 
+    // Convert the run number and capture where the conversion stopped
+    char *run_num_end_ptr;
+    errno = 0;
+    long captured_run_num = strtol(message_elements[2], &run_num_end_ptr, 10);
+
+    // Ensure that the whole run number is a valid integer that is greater than 0
+    if (*run_num_end_ptr != '\0' || errno == ERANGE || captured_run_num <= 0 || captured_run_num > INT_MAX) {
+        fprintf(stderr, "[ERROR] - Invalid run number received in GETREADY message: %s\n", message_elements[2]);
+        free_message_elements(message_elements, element_count);
+        return -1;
+    }
+
     // Set the filename based on the received GETREADY message parameters then store its length
     char filename[512];
-    int filename_length = snprintf(filename, sizeof(filename), "%s_%s_%s.txt", message_elements[0], message_elements[1], message_elements[2]);
+    int filename_length = snprintf(filename, sizeof(filename), "%s_%s_%ld.txt", message_elements[0], message_elements[1], captured_run_num);
 
     // Ensure that the filename length is valid and does not exceed the buffer size
     if (filename_length < 0 || (size_t)filename_length >= sizeof(filename)) {
@@ -526,14 +594,14 @@ int get_ready_parser(char *message, ControlCommand *get_ready_command) {
     double captured_polling_rate = strtod(message_elements[3], &polling_rate_end) * 1000.0;
 
     // Ensure that the polling rate is fully parsed and within the supported range
-    if (*polling_rate_end != '\0' || !(captured_polling_rate >= 0.0 && captured_polling_rate <= UINT_MAX)) {
+    if (*polling_rate_end != '\0' || !(captured_polling_rate >= 0.0 && captured_polling_rate < UINT_MAX)) {
         fprintf(stderr, "[ERROR] - Invalid polling rate received in GETREADY message: %s\n", message_elements[3]);
         free_message_elements(message_elements, element_count);
         return -1;
     }
 
-    // Convert polling rate variable type and store in command record
-    get_ready_command->polling_rate = (useconds_t)captured_polling_rate;
+    // Round the polling rate to the nearest microsecond and store in command record
+    get_ready_command->polling_rate = (useconds_t)(captured_polling_rate + 0.5);
 
     // Free the GETREADY message array elements
     free_message_elements(message_elements, element_count);
@@ -618,8 +686,13 @@ void *control_listener_thread(void *arg) {
             ControlCommand stop_command;
             stop_command.action = CONTROL_STOP;
 
-            // Submit the STOP command to the collection thread to and capture the command exit code
-            command_exit_code = submit_control_command(&stop_command);
+            // Record the time STOP was received so the collection thread can ensure the final reading is taken after it
+            if (clock_gettime(CLOCK_MONOTONIC, &stop_command.received_time) == 0) {
+                command_exit_code = submit_control_command(&stop_command);
+            }
+            else {
+                fprintf(stderr, "[ERROR] - Failed to get the clock when receiving the STOP command.\n");
+            }
             printf("[NOTICE] - Received STOP command, stopping energy metrics collection...\n\n");
 
             // Define the reply message as SAVED
@@ -720,6 +793,9 @@ static int write_energy_reading(MeterDevice *meter_device, EnergyCollection *ene
     energy_collection->previous_mWh = meter_reading.mWh;
     energy_collection->previous_mAh = meter_reading.mAh;
 
+    // Keep the time of the reading so STOP can determine whether it was taken after STOP was received
+    energy_collection->last_reading_time = current_time;
+
     // Calculate elapsed time in milliseconds since the first reading
     double elapsed_time_ms = (double)(current_time.tv_sec - energy_collection->start_time.tv_sec) * 1000.0
                            + (double)(current_time.tv_nsec - energy_collection->start_time.tv_nsec) / 1000000.0;
@@ -727,13 +803,16 @@ static int write_energy_reading(MeterDevice *meter_device, EnergyCollection *ene
     // Calculate energy usage relative to the starting meter values
     unsigned int display_mWh = meter_reading.mWh - energy_collection->start_mWh;
     unsigned int display_mAh = meter_reading.mAh - energy_collection->start_mAh;
-    float joules = (float)display_mWh * 3.6f;
+    double joules = (double)display_mWh * 3.6;
 
-    // Write out the metrics gathered from the poll to the file
+    // Write out the metrics gathered from the poll to the file, using the reading resolutions of the meter
     int write_exit_code = fprintf(
         energy_collection->metrics_file,
-        "Voltage: %.2f V | Current: %.2f A | Power: %.2f W | mWh: %u | mAh: %u | Joules: %.2f | Elapsed Time: %f ms\n",
-        meter_reading.voltage, meter_reading.current, meter_reading.power, display_mWh, display_mAh, joules, elapsed_time_ms
+        "Voltage: %.*f V | Current: %.*f A | Power: %.*f W | mWh: %u | mAh: %u | Joules: %.2f | Elapsed Time: %f ms\n",
+        meter_device->voltage_resolution, meter_reading.voltage,
+        meter_device->current_resolution, meter_reading.current,
+        meter_device->power_resolution, meter_reading.power,
+        display_mWh, display_mAh, joules, elapsed_time_ms
     );
 
     // Set the function return code based on how the write went
@@ -804,23 +883,30 @@ static int publish_metrics_file(EnergyCollection *energy_collection) {
 
 //------------------------------------------------------------------------------------------------------------------------------
 static int calculate_next_poll_time(useconds_t polling_rate, struct timespec *next_poll_time) {
-    /*  Helper function for calculating the time of the next meter poll. It adds the polling interval in microseconds to
-        the current time and stores the deadline in next_poll_time for pthread_cond_timedwait(). It returns 0 on success
-        or -1 if the current time could not be read. */
+    /*  Helper function for calculating the time of the next meter poll. It advances the deadline stored in next_poll_time
+        by the polling interval in microseconds, so that polls follow a fixed schedule from the first reading. Any deadlines
+        that have already passed are skipped so the next deadline is always in the future. It returns 0 on success or -1 if
+        the current time could not be read. */
 
-    // Capture the current time so that it can be used to calculate what time the next poll should be
-    if (clock_gettime(CLOCK_MONOTONIC, next_poll_time) != 0) {
+    // Capture the current time so that any deadlines that have already passed can be skipped
+    struct timespec current_time;
+    if (clock_gettime(CLOCK_MONOTONIC, &current_time) != 0) {
         fprintf(stderr, "[ERROR] - Failed to get the clock when calculating time to wait till next poll\n");
         return -1;
     }
 
-    // Add the interval time to the current time to calculate the time of next poll (after converting seconds/nanoseconds)
-    next_poll_time->tv_sec += (time_t)(polling_rate / 1000000);
-    next_poll_time->tv_nsec += (long)((polling_rate % 1000000) * 1000);
+    // Advance the deadline by the polling interval until it is later than the current time
+    do {
 
-    // Carry any whole second from the nanoseconds field into the seconds field before returning
-    next_poll_time->tv_sec += next_poll_time->tv_nsec / 1000000000;
-    next_poll_time->tv_nsec %= 1000000000;
+        // Add the interval time to the previous deadline to calculate the time of next poll (after converting seconds/nanoseconds)
+        next_poll_time->tv_sec += (time_t)(polling_rate / 1000000);
+        next_poll_time->tv_nsec += (long)((polling_rate % 1000000) * 1000);
+
+        // Carry any whole second from the nanoseconds field into the seconds field
+        next_poll_time->tv_sec += next_poll_time->tv_nsec / 1000000000;
+        next_poll_time->tv_nsec %= 1000000000;
+
+    } while (next_poll_time->tv_sec < current_time.tv_sec || (next_poll_time->tv_sec == current_time.tv_sec && next_poll_time->tv_nsec <= current_time.tv_nsec));
 
     return 0;
 
@@ -897,6 +983,21 @@ void *collect_energy_metrics_thread(void *arg) {
                         break;
                     }
 
+                    // Schedule the first periodic poll from the time of the initial reading if a polling interval has been set
+                    if (energy_collection.polling_rate != 0) {
+
+                        // Set the next poll time to the start time
+                        energy_collection.next_poll_time = energy_collection.start_time;
+
+                        // Calculate the next poll time based on the polling interval and ensure that it is in the future
+                        if (calculate_next_poll_time(energy_collection.polling_rate, &energy_collection.next_poll_time) != 0) {
+                            close_metrics_file(&energy_collection, 1);
+                            command_exit_code = -1;
+                            break;
+                        }
+                        
+                    }
+
                     // Begin polling once the baseline has been saved
                     poll_meter = 1;
                     break;
@@ -912,8 +1013,25 @@ void *collect_energy_metrics_thread(void *arg) {
                         break;
                     }
 
-                    // Take a fresh final reading and close the file before the listener sends SAVED
-                    command_exit_code = write_energy_reading(meter_device, &energy_collection, 0);
+                    // Set the last reading time and the time STOP was received for comparison
+                    struct timespec last_reading_time = energy_collection.last_reading_time;
+                    struct timespec stop_time = control_command.received_time;
+                    int reading_before_stop;
+
+                    // Determine if the last reading was taken before or at the same time STOP was received, only comparing nanoseconds if the seconds are equal
+                    if (last_reading_time.tv_sec != stop_time.tv_sec) {
+                        reading_before_stop = last_reading_time.tv_sec < stop_time.tv_sec;
+                    }
+                    else {
+                        reading_before_stop = last_reading_time.tv_nsec <= stop_time.tv_nsec;
+                    }
+
+                    // Take a fresh final reading unless the last reading was taken after STOP was received
+                    if (reading_before_stop) {
+                        command_exit_code = write_energy_reading(meter_device, &energy_collection, 0);
+                    }
+
+                    // Close the file before the listener sends SAVED
                     if (close_metrics_file(&energy_collection, command_exit_code != 0) != 0) {
                         command_exit_code = -1;
                     }
@@ -955,22 +1073,12 @@ void *collect_energy_metrics_thread(void *arg) {
         // Check if a polling interval has been set and if no command is pending, wait before next poll
         if (energy_collection.polling_rate != 0) {
 
-            // Calculate the clock time for the next poll
-            struct timespec next_poll_time;
-            if (calculate_next_poll_time(energy_collection.polling_rate, &next_poll_time) != 0) {
-
-                // Discard the measurement and stop if the polling interval cannot be maintained
-                close_metrics_file(&energy_collection, 1);
-                exit(EXIT_FAILURE);
-
-            }
-
-            // Wait until either the next poll time has been reached or command has been submitted (releasing the control lock as well)
+            // Wait until either the next scheduled poll time has been reached or command has been submitted (releasing the control lock as well)
             int end_wait = 0;
             while (!command_pending && end_wait == 0) {
-                end_wait = pthread_cond_timedwait(&control_changed, &control_lock, &next_poll_time);
+                end_wait = pthread_cond_timedwait(&control_changed, &control_lock, &energy_collection.next_poll_time);
             }
-        
+
         }
 
         // Handle the command at the top of the loop before starting another poll if a command is pending
@@ -987,6 +1095,18 @@ void *collect_energy_metrics_thread(void *arg) {
             close_metrics_file(&energy_collection, 1);
             poll_read_failed = 1;
             poll_meter = 0;
+
+        }
+        else if (energy_collection.polling_rate != 0) {
+
+            // Advance the poll schedule to the next deadline now that the reading has been taken
+            if (calculate_next_poll_time(energy_collection.polling_rate, &energy_collection.next_poll_time) != 0) {
+
+                // Discard the measurement and stop if the polling interval cannot be maintained
+                close_metrics_file(&energy_collection, 1);
+                exit(EXIT_FAILURE);
+
+            }
 
         }
 

@@ -42,18 +42,18 @@ typedef struct {
     char Version[TC66C_NAME_LEN];
     char serial_num[12];
     uint32_t sample_runs;
-    float voltage;
-    float current;
-    float power;
-    float resistance;
+    double voltage;
+    double current;
+    double power;
+    double resistance;
     uint32_t G0_maH;
     uint32_t G0_mAh;
     uint32_t G0_mWh;
     uint32_t G1_mAh;
     uint32_t G1_mWh;
     int32_t temp;
-    float D_plus;
-    float D_minus;
+    double D_plus;
+    double D_minus;
 } TC66C_PollData;
 
 // Static AES key for decrypting device messages
@@ -111,12 +111,14 @@ int tc66c_send_cmd(TC66C_Device *tc66c_device, const char *message);
 
 /**
  * Polls the TC66C for live telemetry using the getva command.
- * Reads a fixed 192-byte encrypted packet, decrypts it with the current EVP
- * context, and maps decoded fields into TC66C_PollData.
+ * Flushes the serial input buffer before sending the command so that only
+ * the response to this poll is read, then reads a fixed 192-byte encrypted
+ * packet, decrypts it with the current EVP context, validates the checksum
+ * of each packet block, and maps decoded fields into TC66C_PollData.
  *
  * @param tc66c_device Pointer to the initialised TC66C device instance.
  * @param poll_data Output structure populated with decoded readings.
- * @return 0 on success, -1 on validation, decrypt reset, decrypt, or finalize failure.
+ * @return 0 on success, -1 on validation, input flush, decrypt reset, decrypt, finalize, or checksum failure.
  */
 int tc66c_poll(TC66C_Device *tc66c_device, TC66C_PollData *poll_data);
 

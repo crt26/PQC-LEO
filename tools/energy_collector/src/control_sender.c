@@ -14,6 +14,8 @@ output for invalid or incomplete invocation.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <limits.h>
+#include <math.h>
 #include <unistd.h>
 #include <getopt.h>
 #include "control_sender.h"
@@ -50,18 +52,9 @@ int validate_ip(char *ip_address) {
     /* Helper function for validating the format of a provided IP address */
 
     // Validate the IP address format
-    int octets[4];
-    if (sscanf(ip_address,"%d.%d.%d.%d", &octets[0], &octets[1], &octets[2], &octets[3]) == 4) {
-
-        // Check that each octet is within the valid range
-        for (int i = 0; i < 4; i++) {
-            if (octets[i] < 0 || octets[i] > 255) {
-                return 0;
-            }
-        }
-
+    struct in_addr parsed_address;
+    if (inet_pton(AF_INET, ip_address, &parsed_address) == 1) {
         return 1;
-
     }
 
     return 0;
@@ -163,29 +156,50 @@ int parse_args(TestParams *test_params, ControllerInterfaces *controller_interfa
 
             case 'T':
 
+                // Ensure that the test type is not empty and does not contain message delimiters, path separators or line breaks
+                if (optarg[0] == '\0' || strpbrk(optarg, ":/\r\n") != NULL) {
+                    fprintf(stderr, "[ERROR] - Invalid test type: it cannot be empty or contain ':', '/' or line breaks.\n");
+                    output_help();
+                    return -1;
+                }
+
                 // Store the passed test type
                 test_params->test_type = optarg;
                 break;
 
             case 'A':
 
+                // Ensure that the test algorithms are not empty and do not contain message delimiters, path separators or line breaks
+                if (optarg[0] == '\0' || strpbrk(optarg, ":/\r\n") != NULL) {
+                    fprintf(stderr, "[ERROR] - Invalid test algorithms: they cannot be empty or contain ':', '/' or line breaks.\n");
+                    output_help();
+                    return -1;
+                }
+
                 // Store the passed test algorithms
                 test_params->test_algs = optarg;
                 break;
 
-            case 'R':
+            case 'R': {
 
-                // Store the passed run number
-                test_params->run_num = atoi(optarg);
+                // Convert the run number and capture where the conversion stopped
+                char *run_num_end_ptr;
+                errno = 0;
+                long captured_run_num = strtol(optarg, &run_num_end_ptr, 10);
 
-                // Ensure that the run number is a valid integer and is greater than 0
-                if (test_params->run_num <= 0) {
+                // Ensure that the whole argument is a valid integer that is greater than 0
+                if (*run_num_end_ptr != '\0' || errno == ERANGE || captured_run_num <= 0 || captured_run_num > INT_MAX) {
                     fprintf(stderr, "[ERROR] - Invalid run number. It must be a positive integer.\n");
                     output_help();
                     return -1;
                 }
 
+                // Store the passed run number
+                test_params->run_num = (int)captured_run_num;
+
                 break;
+
+            }
 
             case 'P':
 
@@ -196,12 +210,36 @@ int parse_args(TestParams *test_params, ControllerInterfaces *controller_interfa
                     return -1;
                 }
 
-                // Convert the polling rate to a float and ensure that it is a valid positive float
-                float captured_polling_rate = atof(optarg);
+                // Reject negative values before conversion so inputs such as "-0" are not accepted as zero
+                const char *polling_rate_start = optarg + strspn(optarg, " \t\r\n\v\f");
+                if (*polling_rate_start == '-') {
+                    fprintf(stderr, "[ERROR] - Invalid polling rate: %s. It must be a positive number or 0.\n", optarg);
+                    output_help();
+                    return -1;
+                }
 
-                // Ensure that the polling rate is a valid positive float
-                if (captured_polling_rate < 0.0f) {
-                    fprintf(stderr, "[ERROR] - Invalid polling rate. It must be a positive float.\n");
+                // Convert the polling rate to a double and capture where the conversion stopped
+                char *polling_rate_end;
+                errno = 0;
+                double captured_polling_rate = strtod(optarg, &polling_rate_end);
+
+                // Ensure a value was parsed and no invalid trailing characters remain
+                if (polling_rate_end == optarg || *polling_rate_end != '\0') {
+                    fprintf(stderr, "[ERROR] - Invalid polling rate: %s. It must be a positive number or 0.\n", optarg);
+                    output_help();
+                    return -1;
+                }
+
+                // Ensure that the polling rate is a finite number within range that is 0 or above
+                if (errno == ERANGE || !isfinite(captured_polling_rate) || captured_polling_rate < 0.0) {
+                    fprintf(stderr, "[ERROR] - Invalid polling rate: %s. It must be a positive number or 0.\n", optarg);
+                    output_help();
+                    return -1;
+                }
+
+                // Ensure the polling rate is below the maximum supported by the energy collector
+                if (captured_polling_rate >= UINT_MAX / 1000.0) {
+                    fprintf(stderr, "[ERROR] - Invalid polling rate: %s. It must be below %.3f milliseconds.\n", optarg, UINT_MAX / 1000.0);
                     output_help();
                     return -1;
                 }
@@ -281,17 +319,21 @@ int parse_args(TestParams *test_params, ControllerInterfaces *controller_interfa
 
                 break;
 
-            case 'l':
+            case 'l': {
 
-                // Store the custom local port number
-                controller_interfaces->local_port = atoi(optarg);
+                // Convert the custom local port number and capture where the conversion stopped
+                char *local_port_end_ptr;
+                long captured_local_port = strtol(optarg, &local_port_end_ptr, 10);
 
-                // Ensure that the local port number is a valid integer and is within the valid port range
-                if (controller_interfaces->local_port < 1 || controller_interfaces->local_port > 65535) {
+                // Ensure that the whole argument is a valid integer within the valid port range
+                if (*local_port_end_ptr != '\0' || captured_local_port < 1 || captured_local_port > 65535) {
                     fprintf(stderr, "[ERROR] - Invalid local port number. It must be an integer between 1 and 65535.\n");
                     output_help();
                     return -1;
                 }
+
+                // Store the custom local port number
+                controller_interfaces->local_port = (int)captured_local_port;
 
                 // Check if the custom local port number is available for use on the system
                 if (check_port_availability(controller_interfaces->local_port, "UDP") != 0) {
@@ -305,22 +347,30 @@ int parse_args(TestParams *test_params, ControllerInterfaces *controller_interfa
 
                 break;
 
-            case 'r':
+            }
 
-                // Store the custom remote port number
-                controller_interfaces->remote_port = atoi(optarg);
+            case 'r': {
 
-                // Ensure that the remote port number is a valid integer and is within the valid port range
-                if (controller_interfaces->remote_port < 1 || controller_interfaces->remote_port > 65535) {
+                // Convert the custom remote port number and capture where the conversion stopped
+                char *remote_port_end_ptr;
+                long captured_remote_port = strtol(optarg, &remote_port_end_ptr, 10);
+
+                // Ensure that the whole argument is a valid integer within the valid port range
+                if (*remote_port_end_ptr != '\0' || captured_remote_port < 1 || captured_remote_port > 65535) {
                     fprintf(stderr, "[ERROR] - Invalid remote port number. It must be an integer between 1 and 65535.\n");
                     output_help();
                     return -1;
                 }
 
+                // Store the custom remote port number
+                controller_interfaces->remote_port = (int)captured_remote_port;
+
                 // Set the custom remote port used flag
                 custom_remote_port = 1;
 
                 break;
+
+            }
 
             case 'w':
 
@@ -352,6 +402,13 @@ int parse_args(TestParams *test_params, ControllerInterfaces *controller_interfa
         
     }
 
+    // Ensure that no unexpected positional arguments were provided
+    if (optind < argc) {
+        fprintf(stderr, "[ERROR] - Unexpected command line argument: %s\n", argv[optind]);
+        output_help();
+        return -1;
+    }
+
     // Ensure that if testing params have been set, that the control type is set to start test
     if ((test_params->test_type || test_params->test_algs || test_params->run_num || test_params->polling_rate) && test_params->control_type != 1) {
         fprintf(stderr, "[ERROR] - Testing parameters provided but control type is not set to start test.\n");
@@ -361,7 +418,7 @@ int parse_args(TestParams *test_params, ControllerInterfaces *controller_interfa
 
     // Ensure that if control type is set to start test, that the required testing parameters have been provided and are valid
     if (test_params->control_type == 1) {
-        if (!test_params->test_type || !test_params->test_algs || test_params->run_num <= 0 || test_params->polling_rate < 0.0f) {
+        if (!test_params->test_type || !test_params->test_algs || test_params->run_num <= 0 || test_params->polling_rate < 0.0) {
             fprintf(stderr, "[ERROR] - Control type is set to start test but testing parameters are incomplete.\n");
             output_help();
             return -1;
@@ -500,7 +557,7 @@ int main(int argc, char *argv[]) {
         .iterations = 0,
         .total_runs = 0,
         .run_num = 0,
-        .polling_rate = 0.0f
+        .polling_rate = 0.0
     };
 
     // Declare an instance of the controller interfaces struct and initialise the default values

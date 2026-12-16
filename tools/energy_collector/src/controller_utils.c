@@ -3,13 +3,49 @@ Copyright (c) 2023-2026 Callum Turino
 SPDX-License-Identifier: MIT
 
 This script implements shared controller utility functions for the PQC-LEO 
-energy testing functionality. It provides serial port discovery and selection, 
+energy testing functionality. It provides user input reading, serial port discovery and selection, 
 control message tokenisation, GETREADY payload extraction/validation, and a control
 handler that sends and receives messages using the configured controller backend.
 */
 
 #include <limits.h>
 #include "controller_utils.h"
+
+//-------------------------------------------------------------------------------------------------------------------------------
+int read_input_line(char *input, size_t input_size) {
+    /*  Helper function for reading a line of user input from stdin into the provided buffer and removing the trailing newline.
+        If the line is too long for the buffer, the rest of the line is discarded so it is not read as the next input. It returns
+        0 on success, 1 if the input was too long, or -1 if no input could be read. */
+
+    // Read the line of input and return an error if no input could be read
+    if (fgets(input, (int)input_size, stdin) == NULL) {
+        return -1;
+    }
+
+    // Check if the line continues past the end of the buffer
+    if (strchr(input, '\n') == NULL && !feof(stdin)) {
+
+        // Read the next character, returning success if the line ended exactly at the end of the buffer
+        int next_char = getchar();
+        if (next_char == '\n' || next_char == EOF) {
+            return 0;
+        }
+
+        // Read and discard the remaining characters up to the end of the line
+        while (next_char != '\n' && next_char != EOF) {
+            next_char = getchar();
+        }
+
+        return 1;
+
+    }
+
+    // Remove the trailing newline character
+    input[strcspn(input, "\n")] = '\0';
+
+    return 0;
+
+}
 
 //-------------------------------------------------------------------------------------------------------------------------------
 char* list_serial_ports() {
@@ -52,24 +88,36 @@ char* list_serial_ports() {
 
     }
 
-    // Declare the input and selection buffers
+    // Declare the input buffer
     char input[16];
-    int selection;
 
     // Prompt the user for a port selection until a valid input is received
     while (1) {
 
         // Ask the user for port selection and store the input
         printf("Port selection: ");
-        if (fgets(input, sizeof(input), stdin) == NULL) {
+        int input_status = read_input_line(input, sizeof(input));
+
+        // Ensure that the input was read successfully
+        if (input_status == -1) {
             fprintf(stderr, "[ERROR] - Failed to read port selection input.\n");
             sp_free_port_list(port_list);
             return NULL;
         }
-        selection = atoi(input);
 
-        // Ensure that the selection choice is valid
-        if (selection > 0 && selection <= port_count) {
+        // Treat input that was too long as an invalid selection
+        if (input_status == 1) {
+            printf("Invalid selection. Please enter a number between 1 and %d.\n", port_count);
+            continue;
+        }
+
+        // Convert the user input to an integer and skip any trailing whitespace
+        char *selection_end_ptr;
+        long selection = strtol(input, &selection_end_ptr, 10);
+        selection_end_ptr += strspn(selection_end_ptr, " \t\r\n\v\f");
+
+        // Ensure the entire input is a selection number within the range of available ports
+        if (*selection_end_ptr == '\0' && selection > 0 && selection <= port_count) {
 
             // Store the selected port name
             const char *chosen_port = sp_get_port_name(port_list[selection - 1]);
@@ -99,9 +147,9 @@ char* list_serial_ports() {
 }
 
 //------------------------------------------------------------------------------------------------------------------------------ 
-void get_ip_address(char *ip_address, size_t ip_address_len) {
+int get_ip_address(char *ip_address, size_t ip_address_len) {
     /*  Helper function for prompting the user for an IP address and validating it. Once the input is validated, it is stored
-        in the provided buffer. */
+        in the provided buffer. It returns 0 on success or -1 if the input could not be read. */
 
     // Prompt the user for the IP address until a valid value is provided
     while (1) {
@@ -109,28 +157,22 @@ void get_ip_address(char *ip_address, size_t ip_address_len) {
         // Prompt the user for the IP address and store it
         char input[256];
         printf("Enter the IP address to use: ");
-        fgets(input, sizeof(input), stdin);
-        input[strcspn(input, "\n")] = '\0';
+        int input_status = read_input_line(input, sizeof(input));
 
-        // Validate the IP address format
-        int octets[4];
-        if (sscanf(input,"%d.%d.%d.%d", &octets[0], &octets[1], &octets[2], &octets[3]) == 4) {
+        // Return an error if the input could not be read
+        if (input_status == -1) {
+            fprintf(stderr, "[ERROR] - Failed to read the IP address input.\n");
+            return -1;
+        }
 
-            // Loop through the octets and check if they are within the valid range
-            int valid = 1;
-            for (int i = 0; i < 4; i++) {
-                if (octets[i] < 0 || octets[i] > 255) {
-                    valid = 0;
-                    break;
-                }
-            }
+        // Validate the IP address format if the whole input was read
+        struct in_addr parsed_address;
+        if (input_status == 0 && inet_pton(AF_INET, input, &parsed_address) == 1) {
 
             // Copy the validated IP address to the output buffer and return
-            if (valid) {
-                strncpy(ip_address, input, ip_address_len - 1);
-                ip_address[ip_address_len - 1] = '\0';
-                return;
-            }
+            strncpy(ip_address, input, ip_address_len - 1);
+            ip_address[ip_address_len - 1] = '\0';
+            return 0;
 
         }
 
@@ -212,17 +254,12 @@ void get_port_number(int *port_number) {
         // Output the prompt and read the port number
         printf("Enter the desired control port number to use: ");
         char input[16];
-        if (fgets(input, sizeof(input), stdin) == NULL) {
+        int input_status = read_input_line(input, sizeof(input));
+
+        // Ensure that the input was read successfully
+        if (input_status == -1) {
             fprintf(stderr, "[ERROR] - Failed to read the control port number.\n");
             exit(EXIT_FAILURE);
-        }
-
-        // Discard any input that did not fit in the buffer before prompting again
-        int port_input_complete = strchr(input, '\n') != NULL || feof(stdin);
-        if (!port_input_complete) {
-            int current_char;
-            while ((current_char = getchar()) != '\n' && current_char != EOF) {
-            }
         }
 
         // Parse the port number and skip any trailing whitespace
@@ -231,7 +268,7 @@ void get_port_number(int *port_number) {
         port_number_end_ptr += strspn(port_number_end_ptr, " \t\r\n\v\f");
 
         // Ensure the entire input contains a port number in the valid range
-        if (!port_input_complete || *port_number_end_ptr != '\0' || captured_port_num < 1 || captured_port_num > 65535) {
+        if (input_status != 0 || *port_number_end_ptr != '\0' || captured_port_num < 1 || captured_port_num > 65535) {
             printf("[WARNING] - Invalid port number. Please enter a valid port number between 1 and 65535.\n");
             continue;
         }

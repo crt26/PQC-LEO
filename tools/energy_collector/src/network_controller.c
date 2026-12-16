@@ -93,10 +93,16 @@ int network_controller_receiver(NetworkController *network_controller, char *mes
 
     }
 
-    // Receive the message from the UDP socket
-    ssize_t bytes_received = recvfrom(network_controller->udp_socket, message, message_size - 1, receive_flags, NULL, NULL);
+    // Receive the message from the UDP socket, returning the full datagram length so oversized messages can be detected
+    ssize_t bytes_received = recvfrom(network_controller->udp_socket, message, message_size - 1, receive_flags | MSG_TRUNC, NULL, NULL);
     if (bytes_received < 0) {
         fprintf(stderr, "[ERROR] - Failed to receive message\n");
+        return -1;
+    }
+
+    // Ensure that the whole message fitted in the buffer
+    if ((size_t)bytes_received > message_size - 1) {
+        fprintf(stderr, "[ERROR] - Received message is too long.\n");
         return -1;
     }
 

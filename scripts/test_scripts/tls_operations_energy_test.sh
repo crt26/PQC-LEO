@@ -185,6 +185,9 @@ function get_user_yes_no() {
 function get_ip() {
     # Helper function to prompt the user for an IP address and validate the input to ensure it is in the correct format.
 
+    # Declare the read exit status for the user prompts
+    local exit_status
+
     # Store the passed ip types passed (local/remote)
     local ip_request_string="$1"
 
@@ -196,9 +199,16 @@ function get_ip() {
 
         # Prompt the user for their response and read it in
         read -p "Please enter the $ip_request_string IP address: " usr_ip_input
+        exit_status=$?
 
-        # Format the user IP input by removing trailing spaces
-        ip_address=$(echo $usr_ip_input | tr -d ' ')
+        # Ensure that the input was read in successfully
+        if [ "$exit_status" -ne 0 ] && [ -z "$usr_ip_input" ]; then
+            echo "[ERROR] - Unable to read the IP address. Exiting the test." >&2
+            exit 1
+        fi
+
+        # Store the user IP input, with read having already removed any leading and trailing whitespace
+        ip_address="$usr_ip_input"
 
         # Check if the IP address entered is in the correct format
         if [[ $ip_address =~ $ipv4_regex_check ]]; then
@@ -227,6 +237,9 @@ function get_net_port() {
     # number. Used for the energy testing control signalling configuration if the user has chosen to use custom network control 
     # ports for energy testing.
 
+    # Declare the read exit status for the user prompts
+    local exit_status
+
     # Store the passed port type (local/remote)
     local port_type="$1"
 
@@ -235,6 +248,13 @@ function get_net_port() {
 
         # Prompt the user for their response and read it in
         read -p "Enter the $port_type network control port number to use for energy collector communication (1-65535): " user_port_input
+        exit_status=$?
+
+        # Ensure that the input was read in successfully
+        if [ "$exit_status" -ne 0 ] && [ -z "$user_port_input" ]; then
+            echo "[ERROR] - Unable to read the network control port number. Exiting the test." >&2
+            exit 1
+        fi
 
         # Ensure that the input is a valid integer within the acceptable port range
         if [[ "$user_port_input" =~ ^[0-9]+$ ]] && [ "$user_port_input" -ge 1 ] && [ "$user_port_input" -le 65535 ]; then
@@ -615,6 +635,9 @@ function configure_control_method() {
     # The function prompts the user to select the control communication method (serial or network) and then collects the relevant 
     # configuration information based on the selected method.
 
+    # Declare the read exit status for the user prompts
+    local exit_status
+
     # Output the current task to the terminal
     echo "-------------------------------"
     echo "Configure the control signaller"
@@ -628,6 +651,14 @@ function configure_control_method() {
         echo "1) Serial"
         echo "2) Network"
         read -p "Select the control communication method to use for communicating with the energy collector (1 or 2): " comm_method
+        exit_status=$?
+
+        # Ensure that the input was read in successfully
+        if [ "$exit_status" -ne 0 ] && [ -z "$comm_method" ]; then
+            echo "[ERROR] - Unable to read the control communication method. Exiting the test." >&2
+            exit 1
+        fi
+
         echo -e "\n"
 
         # Check which option has been selected and prompt for the relevant configuration settings
@@ -707,6 +738,9 @@ function get_test_options() {
     # during the test runs. The function validates the user input to ensure it is in the correct format and stores the values in 
     # global variables for use throughout the testing process.
 
+    # Declare the read exit status for the user prompts
+    local exit_status
+
     # Configure the control method for communicating with the energy collector based on user input
     configure_control_method
 
@@ -720,6 +754,13 @@ function get_test_options() {
 
         # Prompt the user for their response and read it in
         read -p "Enter the number of iterations each operation should be run per test (e.g., 1000): " user_iter_num
+        exit_status=$?
+
+        # Ensure that the input was read in successfully
+        if [ "$exit_status" -ne 0 ] && [ -z "$user_iter_num" ]; then
+            echo "[ERROR] - Unable to read the number of iterations. Exiting the test." >&2
+            exit 1
+        fi
 
         # Check if the input is a valid integer and store it if valid
         if [[ "$user_iter_num" =~ ^[1-9][0-9]*$ ]]; then
@@ -736,6 +777,13 @@ function get_test_options() {
 
         # Prompt the user for their response and read it in
         read -p "Enter the number of test runs required: " user_run_num
+        exit_status=$?
+
+        # Ensure that the input was read in successfully
+        if [ "$exit_status" -ne 0 ] && [ -z "$user_run_num" ]; then
+            echo "[ERROR] - Unable to read the number of test runs. Exiting the test." >&2
+            exit 1
+        fi
 
         # Check if the input is a valid integer and store it if valid
         if [[ "$user_run_num" =~ ^[1-9][0-9]*$ ]]; then
@@ -752,6 +800,13 @@ function get_test_options() {
 
         # Prompt the user for their response and read it in
         read -p "Enter the energy meter polling rate in milliseconds (0 for no delays between polls): " user_poll_rate
+        exit_status=$?
+
+        # Ensure that the input was read in successfully
+        if [ "$exit_status" -ne 0 ] && [ -z "$user_poll_rate" ]; then
+            echo "[ERROR] - Unable to read the polling rate. Exiting the test." >&2
+            exit 1
+        fi
 
         # Check if the input is a valid value (int, 0, or positive float) and store it if valid
         if [[ "$user_poll_rate" =~ ^[0-9]+$|^[0-9]*\.[0-9]+$ ]]; then

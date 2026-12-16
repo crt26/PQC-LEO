@@ -52,6 +52,17 @@ int tc66c_init(TC66C_Device *tc66c_device, const char *serial_port_name) {
     sp_set_stopbits(tc66c_device->serial_port, 2);
     sp_set_flowcontrol(tc66c_device->serial_port, SP_FLOWCONTROL_NONE);
 
+    // Discard any stale bytes left in the serial input buffer from before the port was opened
+    if (sp_flush(tc66c_device->serial_port, SP_BUF_INPUT) != SP_OK) {
+
+        // Output the error message and clean up the serial port before returning
+        fprintf(stderr, "Error: Failed to flush the serial input buffer on port %s\n", serial_port_name);
+        sp_close(tc66c_device->serial_port);
+        sp_free_port(tc66c_device->serial_port);
+        return -1;
+
+    }
+
     // Allocate the AES cipher context used to decrypt TC66C measurement packets.
     tc66c_device->aes_ctx = EVP_CIPHER_CTX_new();
     if (tc66c_device->aes_ctx == NULL) {
@@ -113,6 +124,22 @@ int tc66c_send_cmd(TC66C_Device *tc66c_device, const char *message) {
     }
 
     return 0;
+
+}
+
+//-------------------------------------------------------------------------------------------------------------------------------
+static uint32_t read_packet_field(const uint8_t *field_pointer) {
+    /* Internal helper function for reading a 32-bit field from the decrypted buffer. The TC66C stores its fields as
+       little-endian integers, so the value is built from its individual bytes to avoid depending on the host byte order
+       or the alignment of the buffer. */
+
+    // Combine the four field bytes into a single value, starting with the least significant byte
+    uint32_t field_value = (uint32_t)field_pointer[0];
+    field_value |= (uint32_t)field_pointer[1] << 8;
+    field_value |= (uint32_t)field_pointer[2] << 16;
+    field_value |= (uint32_t)field_pointer[3] << 24;
+
+    return field_value;
 
 }
 
@@ -204,6 +231,49 @@ static int reorder_packet_blocks(uint8_t *decrypted_buffer) {
 }
 
 //-------------------------------------------------------------------------------------------------------------------------------
+static int validate_packet_checksums(const uint8_t *decrypted_buffer) {
+    /* Internal helper function for validating the checksum of each 64-byte block in the decrypted buffer. Each block ends
+       with a CRC-16/MODBUS checksum of its first 60 bytes, stored as a little-endian 32-bit field. If any block's calculated
+       checksum does not match its stored checksum, the packet is treated as corrupted and rejected. */
+
+    // Loop through each 64-byte block and validate its checksum
+    for (int i = 0; i < 3; i++) {
+
+        // Define the block pointer for the current block and set the CRC-16/MODBUS initial value
+        const uint8_t *block_pointer = decrypted_buffer + (i * 64);
+        uint16_t calculated_crc = 0xFFFF;
+
+        // Calculate the CRC-16/MODBUS checksum over the first 60 bytes of the block
+        for (int byte_index = 0; byte_index < 60; byte_index++) {
+
+            // Add the current byte into the checksum
+            calculated_crc ^= block_pointer[byte_index];
+
+            // Process each bit of the current byte using the reflected CRC-16/MODBUS polynomial
+            for (int bit = 0; bit < 8; bit++) {
+                if (calculated_crc & 0x0001) {
+                    calculated_crc = (calculated_crc >> 1) ^ 0xA001;
+                }
+                else {
+                    calculated_crc >>= 1;
+                }
+            }
+
+        }
+
+        // Compare the calculated checksum with the checksum stored in the last 4 bytes of the block
+        if (calculated_crc != read_packet_field(block_pointer + 60)) {
+            fprintf(stderr, "[ERROR] - Checksum mismatch in TC66C packet block %d.\n", i + 1);
+            return -1;
+        }
+
+    }
+
+    return 0;
+
+}
+
+//-------------------------------------------------------------------------------------------------------------------------------
 int tc66c_poll(TC66C_Device *tc66c_device, TC66C_PollData *poll_data) {
     /*  Function for polling the TC66C device for data. It retrieves the current voltage, current, power, and temperature 
         readings and stores them in the provided poll_data structure. */
@@ -218,6 +288,12 @@ int tc66c_poll(TC66C_Device *tc66c_device, TC66C_PollData *poll_data) {
     const char command[] = "getva";
     uint8_t encrypted_buffer[192];
     uint8_t decrypted_buffer[192];
+
+    // Discard any leftover bytes in the serial input buffer so the read only receives the response to this poll
+    if (sp_flush(tc66c_device->serial_port, SP_BUF_INPUT) != SP_OK) {
+        fprintf(stderr, "[ERROR] - Failed to flush the serial input buffer before polling the TC66C device.\n");
+        return -1;
+    }
 
     // Send the getva command to the TC66C meter 
     int write_status = sp_blocking_write(tc66c_device->serial_port, command, strlen(command), 1000);
@@ -270,27 +346,33 @@ int tc66c_poll(TC66C_Device *tc66c_device, TC66C_PollData *poll_data) {
 
     }
 
+    // Ensure that the packet has not been corrupted before extracting any data from it
+    if (validate_packet_checksums(decrypted_buffer) != 0) {
+        fprintf(stderr, "[ERROR] - Invalid TC66C packet checksum.\n");
+        return -1;
+    }
+
     // Extract the device details from the decrypted buffer
     memcpy(poll_data->name, decrypted_buffer + 4, 4);
     poll_data->name[4] = '\0';
     memcpy(poll_data->Version, decrypted_buffer + 8, 4);
     poll_data->Version[4] = '\0';
-    uint32_t sn_raw = *(uint32_t *)(decrypted_buffer + 12);
+    uint32_t sn_raw = read_packet_field(decrypted_buffer + 12);
     snprintf(poll_data->serial_num, sizeof(poll_data->serial_num), "%u", sn_raw);
 
     // Extract the energy metrics from the decrypted buffer
-    poll_data->sample_runs = *(uint32_t *)(decrypted_buffer + 44);
-    poll_data->voltage = *(uint32_t *)(decrypted_buffer + 48) * 1e-4;
-    poll_data->current = *(uint32_t *)(decrypted_buffer + 52) * 1e-5;
-    poll_data->power = *(uint32_t *)(decrypted_buffer + 56) * 1e-4;
-    poll_data->resistance = *(uint32_t *)(decrypted_buffer + 68) * 1e-1;
-    poll_data->G0_mAh = *(uint32_t *)(decrypted_buffer + 72);
-    poll_data->G0_mWh = *(uint32_t *)(decrypted_buffer + 76);
-    poll_data->G1_mAh = *(uint32_t *)(decrypted_buffer + 80);
-    poll_data->G1_mWh = *(uint32_t *)(decrypted_buffer + 84);
-    poll_data->temp = *(int32_t *)(decrypted_buffer + 92);
-    poll_data->D_plus = *(uint32_t *)(decrypted_buffer + 96) * 1e-2;
-    poll_data->D_minus = *(uint32_t *)(decrypted_buffer + 100) * 1e-2;
+    poll_data->sample_runs = read_packet_field(decrypted_buffer + 44);
+    poll_data->voltage = read_packet_field(decrypted_buffer + 48) * 1e-4;
+    poll_data->current = read_packet_field(decrypted_buffer + 52) * 1e-5;
+    poll_data->power = read_packet_field(decrypted_buffer + 56) * 1e-4;
+    poll_data->resistance = read_packet_field(decrypted_buffer + 68) * 1e-1;
+    poll_data->G0_mAh = read_packet_field(decrypted_buffer + 72);
+    poll_data->G0_mWh = read_packet_field(decrypted_buffer + 76);
+    poll_data->G1_mAh = read_packet_field(decrypted_buffer + 80);
+    poll_data->G1_mWh = read_packet_field(decrypted_buffer + 84);
+    poll_data->temp = (int32_t)read_packet_field(decrypted_buffer + 92);
+    poll_data->D_plus = read_packet_field(decrypted_buffer + 96) * 1e-2;
+    poll_data->D_minus = read_packet_field(decrypted_buffer + 100) * 1e-2;
 
     return 0;
 

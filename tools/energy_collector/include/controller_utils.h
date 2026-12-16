@@ -34,7 +34,7 @@ typedef struct {
     int total_runs;
     int run_num;
     int iterations;
-    float polling_rate;
+    double polling_rate;
 } TestParams;
 
 /**
@@ -45,13 +45,24 @@ typedef struct {
 char* list_serial_ports();
 
 /**
+ * Reads a line of user input from stdin into the supplied buffer and removes the trailing newline. If the
+ * line is too long for the buffer, the rest of the line is discarded so it is not read as the next input.
+ *
+ * @param input Output buffer where the line of input will be written.
+ * @param input_size Size of the `input` buffer in bytes.
+ * @return 0 on success, 1 if the input was too long and has been discarded, or -1 if no input could be read.
+ */
+int read_input_line(char *input, size_t input_size);
+
+/**
  * Prompt the user for an IPv4 address, validate it, and store it in the
  * supplied buffer.
  *
  * @param ip_address Output buffer where the validated IPv4 address string will be written.
  * @param ip_address_len Length of the `ip_address` buffer in bytes.
+ * @return 0 on success, or -1 if the input could not be read.
  */
-void get_ip_address(char *ip_address, size_t ip_address_len);
+int get_ip_address(char *ip_address, size_t ip_address_len);
 
 /**
  * Check if the specified network port is available for use by attempting to bind a test 

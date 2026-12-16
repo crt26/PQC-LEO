@@ -503,6 +503,9 @@ function dependency_install() {
     # function will call the download_libraries function used to get the required dependency libraries 
     # (OpenSSL, Liboqs, OQS-Provider).
 
+    # Declare the read exit status for the user prompts
+    local exit_status
+
     # Output the current task to the terminal
     echo -e "\n############################"
     echo "Performing Dependency Checks"
@@ -669,6 +672,13 @@ function dependency_install() {
 
                     # Read in the user's response
                     read -p "Please select from the above options (1/2): " user_input
+                    exit_status=$?
+
+                    # Ensure that the input was read in successfully
+                    if [ "$exit_status" -ne 0 ] && [ -z "$user_input" ]; then
+                        echo "[ERROR] - Unable to read the pip package handling option." >&2
+                        exit 1
+                    fi
 
                     # Determine the next action based on the user's response
                     case $user_input in
@@ -1112,6 +1122,9 @@ function determine_energy_tools_openssl_choice() {
     # flag accordingly, or exit the setup script if the user chooses not to proceed. A missing development package allows a
     # provisional system choice, which dependency_install validates after installing system packages.
 
+    # Declare the read exit status for the user prompts
+    local exit_status
+
     # Output the current task to the terminal
     echo -e "\n##############################################"
     echo "Configure OpenSSL for Energy Measurement Tools"
@@ -1146,6 +1159,13 @@ function determine_energy_tools_openssl_choice() {
 
             # Prompt the user for their selection
             read -p "Enter your choice (1-2): " energy_openssl_choice
+            exit_status=$?
+
+            # Ensure that the input was read in successfully
+            if [ "$exit_status" -ne 0 ] && [ -z "$energy_openssl_choice" ]; then
+                echo "[ERROR] - Unable to read the OpenSSL configuration choice." >&2
+                exit 1
+            fi
 
             # Set the install flags accordingly
             if [ "$energy_openssl_choice" == "1" ]; then
@@ -1326,6 +1346,9 @@ function setup_controller() {
     # library builds, and cleanup tasks. Prompts the user for decisions and ensures the setup process is tailored to their 
     # selection.
 
+    # Declare the read exit status for the user prompts
+    local exit_status
+
     # Output current task to the terminal
     echo "######################"
     echo "Install Type Selection"
@@ -1347,6 +1370,13 @@ function setup_controller() {
 
         # Prompt the user for their selection
         read -p "Enter your choice (1-5): " user_opt
+        exit_status=$?
+
+        # Ensure that the input was read in successfully
+        if [ "$exit_status" -ne 0 ] && [ -z "$user_opt" ]; then
+            echo "[ERROR] - Unable to read the install type selection." >&2
+            exit 1
+        fi
 
         # Determine the setup actions needed based on the user's response
         case "$user_opt" in

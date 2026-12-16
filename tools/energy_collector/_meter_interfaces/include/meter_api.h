@@ -44,13 +44,13 @@ typedef struct {
     char version[METER_VERSION_MAX_LEN];
     char serial_num[METER_SERIAL_MAX_LEN];
     unsigned int sample_runs;
-    float voltage;
-    float current;
-    float power;
-    float resistance;
-    float temperature;
-    float d_plus;
-    float d_minus;
+    double voltage;
+    double current;
+    double power;
+    double resistance;
+    double temperature;
+    double d_plus;
+    double d_minus;
     unsigned int mAh;
     unsigned int mWh;
 } MeterReading;
@@ -60,10 +60,16 @@ typedef struct {
  *
  * @param type Active meter backend type.
  * @param device_instance Backend-specific device instance pointer.
+ * @param voltage_resolution Number of decimal places the meter reports voltage readings to.
+ * @param current_resolution Number of decimal places the meter reports current readings to.
+ * @param power_resolution Number of decimal places the meter reports power readings to.
  */
 typedef struct {
     MeterType type;
     void *device_instance;
+    int voltage_resolution;
+    int current_resolution;
+    int power_resolution;
 } MeterDevice;
 
 /**

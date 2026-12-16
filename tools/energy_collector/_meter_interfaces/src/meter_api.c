@@ -62,6 +62,11 @@ int meter_init(MeterDevice *device, MeterType type, const char *serial_port_name
             device->device_instance = tc66c_device;
             device->type = METER_TYPE_TC66C;
 
+            // Set the TC66C reading resolutions (0.0001 V, 0.00001 A, and 0.0001 W)
+            device->voltage_resolution = 4;
+            device->current_resolution = 5;
+            device->power_resolution = 4;
+
             // Initialise the TC66C device using the provided serial port name
             if (tc66c_init(device->device_instance, serial_port_name) != 0) {
                 fprintf(stderr, "[ERROR] - Failed to initialise TC66C device.\n");
@@ -165,7 +170,7 @@ int meter_poll(MeterDevice *device, MeterReading *poll_data) {
             poll_data->current = tc66c_poll_data.current;
             poll_data->power = tc66c_poll_data.power;
             poll_data->resistance = tc66c_poll_data.resistance;
-            poll_data->temperature = (float)tc66c_poll_data.temp;
+            poll_data->temperature = (double)tc66c_poll_data.temp;
             poll_data->d_plus = tc66c_poll_data.D_plus;
             poll_data->d_minus = tc66c_poll_data.D_minus;
             poll_data->mAh = tc66c_poll_data.G0_mAh + tc66c_poll_data.G1_mAh;

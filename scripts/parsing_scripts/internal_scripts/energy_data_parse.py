@@ -18,13 +18,14 @@ PQC/Hybrid TLS Handshake Energy Result - tls_handshake_(session-id-type)_(signin
 Classic TLS Handshake Energy Result - tls_handshake_(session-id-type)_(signing-alg)@(key-exchange-group)@(ciphersuite)_(run-number).txt
 TLS Operations Energy Usage Result - tls_operations_(alg-type)_(operation)_(alg-name)_(run-number).txt
 
-Only .txt result files are parsed. Temporary .incomplete files left by an interrupted collector, unrecognised files, and
-result files missing their initial or final measurement reading are excluded from the parsed results and listed in a
-parsing issues log within the machine's parsed results directory.
+Only .txt result files are parsed. Temporary .incomplete files left by an interrupted collector, unrecognised files,
+result files missing their initial or final measurement reading, and result files containing malformed readings are
+excluded from the parsed results and listed in a parsing issues log within the machine's parsed results directory.
 """
 
 #------------------------------------------------------------------------------------------------------------------------------
 import pandas as pd
+import math
 import re
 import os
 import sys
@@ -120,17 +121,21 @@ def read_in_energy_data(result_filepath, parsing_error_log):
     """ Helper function for reading in the energy usage data from the passed result files, extracting the relevant values,
         and returning it as a list of lists for further processing. Result files that do not contain both the initial and
         final measurement readings are added to the parsing error log list and no readings are returned for them, so they
-        are excluded from the parsed results. """
+        are excluded from the parsed results. The values of each reading are extracted using their field labels, and result
+        files containing a malformed reading are handled in the same way. """
+
+    # Define the expected field labels and units for each reading, in the order they are stored in the extracted results
+    field_labels = {"Voltage": "V", "Current": "A", "Power": "W", "mWh": "", "mAh": "", "Joules": "", "Elapsed Time": "ms"}
 
     # Declare the extracted results list for storing the extracted data from the result file
     extracted_results = []
 
     # Open the target result file and loop through each line to process the data
-    with open(result_filepath, "r") as lines: 
-        for current_line in lines:
+    with open(result_filepath, "r") as lines:
+        for line_number, current_line in enumerate(lines, start=1):
 
-            # Declare the line data list to store the current line's result values
-            line_data = []
+            # Declare the line data dictionary to store the current line's result values against their field labels
+            line_data = {}
 
             # Check if the line is empty and skip it
             if not current_line.strip():
@@ -139,14 +144,51 @@ def read_in_energy_data(result_filepath, parsing_error_log):
             # Split the line's data into individual elements
             line_data_split = [part.strip() for part in current_line.split("|")]
 
-            # Extract the values from each result data element
+            # Loop through each result data element and extract its label and value
             for field in line_data_split:
-                value_text = field.split(":", 1)[1]
-                result_value = float("".join(char for char in value_text if char.isdigit() or char in ".-"))
-                line_data.append(result_value)
-            
-            # Add the extracted line data to the extracted results list
-            extracted_results.append(line_data)
+
+                # Split the result data element into its label and value, separating the value from its unit
+                label, separator, value_text = field.partition(":")
+                label = label.strip()
+                value_parts = value_text.split()
+                unit_text = " ".join(value_parts[1:])
+
+                # Mark the result data element as invalid until its label, value, and unit have been checked
+                valid_field = False
+
+                # Check if the label is expected and has not already been read
+                if separator and label in field_labels and label not in line_data:
+
+                    # Check if the label has a value followed only by its expected unit
+                    if value_parts and unit_text == field_labels[label]:
+
+                        # Attempt to convert the value to a float and store it under its label, marking it as invalid if it is not a finite number
+                        try:
+                            field_value = float(value_parts[0])
+                            line_data[label] = field_value
+                            valid_field = math.isfinite(field_value)
+
+                        except ValueError:
+                            valid_field = False
+
+                # Check if the result data element is invalid and exclude the result file if it is
+                if not valid_field:
+
+                    # Add the result file details to the parsing error log list and exclude its readings from the parsed results
+                    issue_reason = f"Malformed reading on line {line_number}, invalid field: {field}"
+                    parsing_error_log.append({"filename": os.path.basename(result_filepath), "reading_count": len(extracted_results), "reason": issue_reason})
+                    return []
+
+            # Ensure that all of the expected fields were present in the reading
+            if len(line_data) != len(field_labels):
+
+                # Add the result file details to the parsing error log list and exclude its readings from the parsed results
+                issue_reason = f"Malformed reading on line {line_number}, missing fields: {', '.join(label for label in field_labels if label not in line_data)}"
+                parsing_error_log.append({"filename": os.path.basename(result_filepath), "reading_count": len(extracted_results), "reason": issue_reason})
+                return []
+
+            # Add the extracted line data to the extracted results list in the expected field order
+            extracted_results.append([line_data[label] for label in field_labels])
 
     # Record the result file as a parsing issue if it is missing the initial or final measurement reading
     if len(extracted_results) < 2:
@@ -701,7 +743,8 @@ def output_parsing_issues(dir_paths, machine_id, test_type, parsing_error_log):
         issues_log.write(f"Parsed: {time.strftime('%d/%m/%Y %H:%M:%S', parse_time)}\n")
         issues_log.write(f"Un-parsed Results Directory: {dir_paths['up_results']}\n\n")
         issues_log.write("The following files have been excluded from the parsed results. This includes result files missing their\n")
-        issues_log.write("initial or final measurement reading, temporary files left by an interrupted collector, and unrecognised files.\n\n")
+        issues_log.write("initial or final measurement reading, result files containing malformed readings, temporary files left by an\n")
+        issues_log.write("interrupted collector, and unrecognised files.\n\n")
 
         # Write out the files that faced issues during parsing to the error log file
         for issue in parsing_error_log:

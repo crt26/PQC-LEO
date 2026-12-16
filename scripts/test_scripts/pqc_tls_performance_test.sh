@@ -695,11 +695,21 @@ function clean_environment() {
 function get_machine_num() {
     # Helper function for getting the machine-ID from the user to assign to the test results
 
+    # Declare the read exit status for the user prompts
+    local exit_status
+
     # Prompt the user for the machine-ID to be assigned to the results
     while true; do
 
         # Get the machine-ID from the user
         read -p "What Machine-ID would you like to assign to these results?: " user_response
+        exit_status=$?
+
+        # Ensure that the input was read in successfully
+        if [ "$exit_status" -ne 0 ] && [ -z "$user_response" ]; then
+            echo "[ERROR] - Unable to read the Machine-ID. Exiting the test." >&2
+            exit 1
+        fi
         
         # Check that the input from the user is a valid integer and store it
         case "$user_response" in
@@ -730,6 +740,9 @@ function handle_machine_id_clash() {
     # Helper function for handling the clash of pre-existing results for the machine-ID being already present when assigning 
     # the machine-ID for the results. It prompts the user to either replace the old results or assign a new machine-ID.
 
+    # Declare the read exit status for the user prompts
+    local exit_status
+
     # Prompt the user for their choice until a valid response is given
     while true; do
 
@@ -740,6 +753,13 @@ function handle_machine_id_clash() {
 
         # Read in the user's response
         read -p "Enter Option: " user_response
+        exit_status=$?
+
+        # Ensure that the input was read in successfully
+        if [ "$exit_status" -ne 0 ] && [ -z "$user_response" ]; then
+            echo "[ERROR] - Unable to read the Machine-ID clash option. Exiting the test." >&2
+            exit 1
+        fi
 
         # Determine the action based on the user's response
         case $user_response in
@@ -867,6 +887,9 @@ function configure_results_dir() {
 function get_ip() {
     # Helper function to prompt the user for an IP address and validate the input to ensure it is in the correct format.
 
+    # Declare the read exit status for the user prompts
+    local exit_status
+
     # Store the passed ip types passed (local/remote)
     local ip_request_string="$1"
 
@@ -878,9 +901,16 @@ function get_ip() {
 
         # Prompt the user for their response and read it in
         read -p "Please enter the $ip_request_string device listening IP address: " usr_ip_input
+        exit_status=$?
 
-        # Format the user IP input by removing trailing spaces
-        ip_address=$(echo $usr_ip_input | tr -d ' ')
+        # Ensure that the input was read in successfully
+        if [ "$exit_status" -ne 0 ] && [ -z "$usr_ip_input" ]; then
+            echo "[ERROR] - Unable to read the IP address. Exiting the test." >&2
+            exit 1
+        fi
+
+        # Store the user IP input, with read having already removed any leading and trailing whitespace
+        ip_address="$usr_ip_input"
 
         # Check if the IP address entered is in the correct format
         if [[ $ip_address =~ $ipv4_regex_check ]]; then
@@ -908,6 +938,9 @@ function get_net_port() {
     # number. Used for the energy testing control signalling configuration if the user has chosen to use custom network control 
     # ports for energy testing.
 
+    # Declare the read exit status for the user prompts
+    local exit_status
+
     # Store the passed port type (local/remote)
     local port_type="$1"
 
@@ -919,6 +952,13 @@ function get_net_port() {
 
         # Prompt the user for their response and read it in
         read -p "Enter the $port_type network control port number to use for energy collector communication (1024-65535): " user_port_input
+        exit_status=$?
+
+        # Ensure that the input was read in successfully
+        if [ "$exit_status" -ne 0 ] && [ -z "$user_port_input" ]; then
+            echo "[ERROR] - Unable to read the network control port number. Exiting the test." >&2
+            exit 1
+        fi
 
         # Check if the port number is valid
         if is_valid_port "$user_port_input"; then
@@ -951,6 +991,9 @@ function configure_control_method() {
     # The function prompts the user to select the control communication method (serial or network) and then collects the relevant 
     # configuration information based on the selected method.
 
+    # Declare the read exit status for the user prompts
+    local exit_status
+
     # Output the current task to the terminal
     echo "Configure the control signaller"
 
@@ -962,6 +1005,14 @@ function configure_control_method() {
         echo "1) Serial"
         echo "2) Network"
         read -p "Select the control communication method to use for communicating with the energy collector (1 or 2): " comm_method
+        exit_status=$?
+
+        # Ensure that the input was read in successfully
+        if [ "$exit_status" -ne 0 ] && [ -z "$comm_method" ]; then
+            echo "[ERROR] - Unable to read the control communication method. Exiting the test." >&2
+            exit 1
+        fi
+
         echo -e "\n"
 
         # Check which option has been selected and prompt for the relevant configuration settings
@@ -1051,6 +1102,9 @@ function configure_test_options {
     # Function for configuring the test parameters based on user input. This includes selecting the machine type (server or client),
     # specifying the number of test runs, and setting the TLS handshake and speed test durations.
 
+    # Declare the read exit status for the user prompts
+    local exit_status
+
     # Output the current task to the terminal
     echo -e "#########################"
     echo "Configure Test Parameters"
@@ -1067,6 +1121,13 @@ function configure_test_options {
 
         # Read in the user's response
         read -p "Enter your choice (1-3): " usr_mach_option
+        exit_status=$?
+
+        # Ensure that the input was read in successfully
+        if [ "$exit_status" -ne 0 ] && [ -z "$usr_mach_option" ]; then
+            echo "[ERROR] - Unable to read the test machine option. Exiting the test." >&2
+            exit 1
+        fi
 
         # Determine the action based on the user's response
         case $usr_mach_option in
@@ -1132,6 +1193,13 @@ function configure_test_options {
 
             # Prompt the user for their response and read it in
             read -p "Enter the energy meter polling rate in milliseconds (0 for no delays between polls): " user_poll_rate
+            exit_status=$?
+
+            # Ensure that the input was read in successfully
+            if [ "$exit_status" -ne 0 ] && [ -z "$user_poll_rate" ]; then
+                echo "[ERROR] - Unable to read the polling rate. Exiting the test." >&2
+                exit 1
+            fi
 
             # Check if the input is a valid value (int, 0, or positive float) and store it if valid
             if [[ "$user_poll_rate" =~ ^[0-9]+$|^[0-9]*\.[0-9]+$ ]]; then
@@ -1192,6 +1260,13 @@ function configure_test_options {
 
             # Prompt the user for their response and read it in
             read -p "Enter the desired length for each TLS Handshake test in seconds: " user_time_num
+            exit_status=$?
+
+            # Ensure that the input was read in successfully
+            if [ "$exit_status" -ne 0 ] && [ -z "$user_time_num" ]; then
+                echo "[ERROR] - Unable to read the TLS handshake test length. Exiting the test." >&2
+                exit 1
+            fi
 
             # Check if the input is a valid integer before performing additional checks
             if [[ $user_time_num =~ ^[1-9][0-9]*$ ]]; then
@@ -1253,6 +1328,13 @@ function configure_test_options {
 
                 # Prompt the user for their response and read it in
                 read -p "Enter the test length in seconds for the TLS speed tests: " user_speed_time_num
+                exit_status=$?
+
+                # Ensure that the input was read in successfully
+                if [ "$exit_status" -ne 0 ] && [ -z "$user_speed_time_num" ]; then
+                    echo "[ERROR] - Unable to read the TLS speed test length. Exiting the test." >&2
+                    exit 1
+                fi
 
                 # Check if the input is a valid integer and export it to the environment if valid
                 if [[ $user_speed_time_num =~ ^[1-9][0-9]*$ ]]; then
@@ -1278,6 +1360,13 @@ function configure_test_options {
 
         # Prompt the user for their response and read it in
         read -p "Enter the number of test runs required: " user_run_num
+        exit_status=$?
+
+        # Ensure that the input was read in successfully
+        if [ "$exit_status" -ne 0 ] && [ -z "$user_run_num" ]; then
+            echo "[ERROR] - Unable to read the number of test runs. Exiting the test." >&2
+            exit 1
+        fi
 
         # Check if the input is a valid integer and export it to the environment if valid
         if [[ $user_run_num =~ ^[1-9][0-9]*$ ]]; then
@@ -1665,8 +1754,8 @@ function run_tests() {
             exit 1
         fi
 
-        # Format the user IP input by removing trailing spaces
-        ip_address=$(echo $usr_ip_input | tr -d ' ')
+        # Store the user IP input, with read having already removed any leading and trailing whitespace
+        ip_address="$usr_ip_input"
 
         # Check if the IP address entered is in the correct format
         if [[ $ip_address =~ $ipv4_regex_check ]]; then

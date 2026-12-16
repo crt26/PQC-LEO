@@ -540,11 +540,21 @@ function set_result_paths() {
 function get_machine_num() {
     # Helper function for getting the machine-ID from the user to assign to the test results
 
+    # Declare the read exit status for the user prompts
+    local exit_status
+
     # Prompt the user for the machine number to be assigned to the results
     while true; do
 
         # Get the machine-ID from the user
         read -p "What machine-ID would you like to assign to these results? - " user_response
+        exit_status=$?
+
+        # Ensure that the input was read in successfully
+        if [ "$exit_status" -ne 0 ] && [ -z "$user_response" ]; then
+            echo "[ERROR] - Unable to read the machine-ID. Exiting the test." >&2
+            exit 1
+        fi
         
         # Check that the input from the user is a valid integer and store it
         case "$user_response" in
@@ -575,6 +585,9 @@ function handle_machine_id_clash() {
     # Helper function for handling the clash of pre-existing results for the machine-ID being already present when assigning
     # the machine-ID for the results. It prompts the user to either replace the old results or assign a new machine-ID.
 
+    # Declare the read exit status for the user prompts
+    local exit_status
+
     # Prompt the user for their choice until a valid response is given
     while true; do
 
@@ -585,6 +598,13 @@ function handle_machine_id_clash() {
 
         # Read in the user's response
         read -p "Please select an option (1-2): " user_response
+        exit_status=$?
+
+        # Ensure that the input was read in successfully
+        if [ "$exit_status" -ne 0 ] && [ -z "$user_response" ]; then
+            echo "[ERROR] - Unable to read the Machine-ID clash option. Exiting the test." >&2
+            exit 1
+        fi
 
         # Determine the action based on the user's response
         case $user_response in
@@ -628,11 +648,21 @@ function get_test_options() {
     # the performance results or use the default ID. It prompts the user to specify the number of test runs required and 
     # validates the input to ensure correctness.
 
+    # Declare the read exit status for the user prompts
+    local exit_status
+
     # Ask the user if they wish to assign a custom Machine-ID to the performance results
     while true; do
 
         # Prompt the user for their response and read it in
         read -p "Do you wish to assign a custom Machine-ID to the performance results? [y/n] - " response_1
+        exit_status=$?
+
+        # Ensure that the input was read in successfully
+        if [ "$exit_status" -ne 0 ] && [ -z "$response_1" ]; then
+            echo "[ERROR] - Unable to read the custom Machine-ID response. Exiting the test." >&2
+            exit 1
+        fi
 
         # Determine what action to take based on the user's response
         case $response_1 in
@@ -665,6 +695,13 @@ function get_test_options() {
 
         # Prompt the user for their response and read it in
         read -p "Enter the number of test runs required: " user_run_num
+        exit_status=$?
+
+        # Ensure that the input was read in successfully
+        if [ "$exit_status" -ne 0 ] && [ -z "$user_run_num" ]; then
+            echo "[ERROR] - Unable to read the number of test runs. Exiting the test." >&2
+            exit 1
+        fi
 
         # Check if the input is a valid integer and store it if valid
         if [[ "$user_run_num" =~ ^[1-9][0-9]*$ ]]; then
