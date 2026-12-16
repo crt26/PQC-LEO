@@ -34,7 +34,7 @@ typedef struct {
     int total_runs;
     int run_num;
     int iterations;
-    float polling_rate;
+    double polling_rate;
 } TestParams;
 
 /**

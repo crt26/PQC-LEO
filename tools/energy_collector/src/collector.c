@@ -526,14 +526,14 @@ int get_ready_parser(char *message, ControlCommand *get_ready_command) {
     double captured_polling_rate = strtod(message_elements[3], &polling_rate_end) * 1000.0;
 
     // Ensure that the polling rate is fully parsed and within the supported range
-    if (*polling_rate_end != '\0' || !(captured_polling_rate >= 0.0 && captured_polling_rate <= UINT_MAX)) {
+    if (*polling_rate_end != '\0' || !(captured_polling_rate >= 0.0 && captured_polling_rate < UINT_MAX)) {
         fprintf(stderr, "[ERROR] - Invalid polling rate received in GETREADY message: %s\n", message_elements[3]);
         free_message_elements(message_elements, element_count);
         return -1;
     }
 
-    // Convert polling rate variable type and store in command record
-    get_ready_command->polling_rate = (useconds_t)captured_polling_rate;
+    // Round the polling rate to the nearest microsecond and store in command record
+    get_ready_command->polling_rate = (useconds_t)(captured_polling_rate + 0.5);
 
     // Free the GETREADY message array elements
     free_message_elements(message_elements, element_count);

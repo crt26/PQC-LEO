@@ -19,6 +19,7 @@ test phase and manages liboqs initialisation and shutdown.
 #include <getopt.h>
 #include <inttypes.h>
 #include <limits.h>
+#include <math.h>
 #include "comp_energy_tester.h"
 
 // Define the global flag and default value variables
@@ -420,12 +421,27 @@ void get_test_options(TestParams *test_params) {
     }
 
     // Loop until a valid polling rate is received from the user
-    float captured_polling_rate;
+    double captured_polling_rate;
     while (1) {
 
         // Prompt the user for the energy meter polling rate to be used during testing
         printf("Enter the energy meter polling rate in milliseconds (0 for no delays between polls): ");
         fgets(input, sizeof(input), stdin);
+
+        // Ensure the whole line was read, discarding the rest of the line if the input was too long
+        if (strchr(input, '\n') == NULL && !feof(stdin)) {
+
+            // Read and discard the remaining characters up to the end of the line
+            int discarded_char = getchar();
+            while (discarded_char != '\n' && discarded_char != EOF) {
+                discarded_char = getchar();
+            }
+
+            // Warn the user that the input was too long and prompt again
+            printf("[WARNING] - Invalid polling rate. The input is too long.\n");
+            continue;
+
+        }
 
         // Remove trailing newline character
         input[strcspn(input, "\n")] = '\0';
@@ -441,9 +457,9 @@ void get_test_options(TestParams *test_params) {
             continue;
         }
 
-        // Convert the input to a float and validate that the entire input is numeric
+        // Convert the input to a double and validate that the entire input is numeric
         char *polling_rate_end_ptr = NULL;
-        captured_polling_rate = strtof(polling_rate_start_ptr, &polling_rate_end_ptr);
+        captured_polling_rate = strtod(polling_rate_start_ptr, &polling_rate_end_ptr);
 
         // Skip trailing whitespace after the parsed number
         while (*polling_rate_end_ptr != '\0' && isspace((unsigned char)*polling_rate_end_ptr)) {
@@ -456,8 +472,8 @@ void get_test_options(TestParams *test_params) {
             continue;
         }
 
-        // Check if the input is a valid positive float or 0
-        if (captured_polling_rate < 0.0f) {
+        // Check if the input is a valid finite positive float or 0
+        if (!isfinite(captured_polling_rate) || captured_polling_rate < 0.0) {
             printf("[WARNING] - Invalid polling rate. It must be a positive float or 0 for no delays between polls.\n");
             continue;
         }
@@ -899,7 +915,7 @@ int test_handler(TestController *test_controller) {
         .test_algs = NULL,
         .iterations = 1000,
         .run_num = 0,
-        .polling_rate = 0.0f,
+        .polling_rate = 0.0,
     };
 
     // Get the testing options from the user and populate the test_params struct

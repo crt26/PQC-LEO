@@ -14,6 +14,7 @@ output for invalid or incomplete invocation.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
 #include <unistd.h>
 #include <getopt.h>
 #include "control_sender.h"
@@ -196,12 +197,13 @@ int parse_args(TestParams *test_params, ControllerInterfaces *controller_interfa
                     return -1;
                 }
 
-                // Convert the polling rate to a float and ensure that it is a valid positive float
-                float captured_polling_rate = atof(optarg);
+                // Convert the polling rate to a double and capture where the conversion stopped
+                char *polling_rate_end;
+                double captured_polling_rate = strtod(optarg, &polling_rate_end);
 
-                // Ensure that the polling rate is a valid positive float
-                if (captured_polling_rate < 0.0f) {
-                    fprintf(stderr, "[ERROR] - Invalid polling rate. It must be a positive float.\n");
+                // Ensure that the whole argument is a valid finite number that is 0 or above
+                if (polling_rate_end == optarg || *polling_rate_end != '\0' || !isfinite(captured_polling_rate) || captured_polling_rate < 0.0) {
+                    fprintf(stderr, "[ERROR] - Invalid polling rate: %s. It must be a positive number or 0.\n", optarg);
                     output_help();
                     return -1;
                 }
@@ -361,7 +363,7 @@ int parse_args(TestParams *test_params, ControllerInterfaces *controller_interfa
 
     // Ensure that if control type is set to start test, that the required testing parameters have been provided and are valid
     if (test_params->control_type == 1) {
-        if (!test_params->test_type || !test_params->test_algs || test_params->run_num <= 0 || test_params->polling_rate < 0.0f) {
+        if (!test_params->test_type || !test_params->test_algs || test_params->run_num <= 0 || test_params->polling_rate < 0.0) {
             fprintf(stderr, "[ERROR] - Control type is set to start test but testing parameters are incomplete.\n");
             output_help();
             return -1;
@@ -500,7 +502,7 @@ int main(int argc, char *argv[]) {
         .iterations = 0,
         .total_runs = 0,
         .run_num = 0,
-        .polling_rate = 0.0f
+        .polling_rate = 0.0
     };
 
     // Declare an instance of the controller interfaces struct and initialise the default values
