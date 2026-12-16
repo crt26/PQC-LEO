@@ -14,6 +14,7 @@ output for invalid or incomplete invocation.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <limits.h>
 #include <math.h>
 #include <unistd.h>
 #include <getopt.h>
@@ -51,18 +52,9 @@ int validate_ip(char *ip_address) {
     /* Helper function for validating the format of a provided IP address */
 
     // Validate the IP address format
-    int octets[4];
-    if (sscanf(ip_address,"%d.%d.%d.%d", &octets[0], &octets[1], &octets[2], &octets[3]) == 4) {
-
-        // Check that each octet is within the valid range
-        for (int i = 0; i < 4; i++) {
-            if (octets[i] < 0 || octets[i] > 255) {
-                return 0;
-            }
-        }
-
+    struct in_addr parsed_address;
+    if (inet_pton(AF_INET, ip_address, &parsed_address) == 1) {
         return 1;
-
     }
 
     return 0;
@@ -174,19 +166,25 @@ int parse_args(TestParams *test_params, ControllerInterfaces *controller_interfa
                 test_params->test_algs = optarg;
                 break;
 
-            case 'R':
+            case 'R': {
 
-                // Store the passed run number
-                test_params->run_num = atoi(optarg);
+                // Convert the run number and capture where the conversion stopped
+                char *run_num_end_ptr;
+                long captured_run_num = strtol(optarg, &run_num_end_ptr, 10);
 
-                // Ensure that the run number is a valid integer and is greater than 0
-                if (test_params->run_num <= 0) {
+                // Ensure that the whole argument is a valid integer that is greater than 0
+                if (*run_num_end_ptr != '\0' || captured_run_num <= 0 || captured_run_num > INT_MAX) {
                     fprintf(stderr, "[ERROR] - Invalid run number. It must be a positive integer.\n");
                     output_help();
                     return -1;
                 }
 
+                // Store the passed run number
+                test_params->run_num = (int)captured_run_num;
+
                 break;
+
+            }
 
             case 'P':
 
@@ -283,17 +281,21 @@ int parse_args(TestParams *test_params, ControllerInterfaces *controller_interfa
 
                 break;
 
-            case 'l':
+            case 'l': {
 
-                // Store the custom local port number
-                controller_interfaces->local_port = atoi(optarg);
+                // Convert the custom local port number and capture where the conversion stopped
+                char *local_port_end_ptr;
+                long captured_local_port = strtol(optarg, &local_port_end_ptr, 10);
 
-                // Ensure that the local port number is a valid integer and is within the valid port range
-                if (controller_interfaces->local_port < 1 || controller_interfaces->local_port > 65535) {
+                // Ensure that the whole argument is a valid integer within the valid port range
+                if (*local_port_end_ptr != '\0' || captured_local_port < 1 || captured_local_port > 65535) {
                     fprintf(stderr, "[ERROR] - Invalid local port number. It must be an integer between 1 and 65535.\n");
                     output_help();
                     return -1;
                 }
+
+                // Store the custom local port number
+                controller_interfaces->local_port = (int)captured_local_port;
 
                 // Check if the custom local port number is available for use on the system
                 if (check_port_availability(controller_interfaces->local_port, "UDP") != 0) {
@@ -307,22 +309,30 @@ int parse_args(TestParams *test_params, ControllerInterfaces *controller_interfa
 
                 break;
 
-            case 'r':
+            }
 
-                // Store the custom remote port number
-                controller_interfaces->remote_port = atoi(optarg);
+            case 'r': {
 
-                // Ensure that the remote port number is a valid integer and is within the valid port range
-                if (controller_interfaces->remote_port < 1 || controller_interfaces->remote_port > 65535) {
+                // Convert the custom remote port number and capture where the conversion stopped
+                char *remote_port_end_ptr;
+                long captured_remote_port = strtol(optarg, &remote_port_end_ptr, 10);
+
+                // Ensure that the whole argument is a valid integer within the valid port range
+                if (*remote_port_end_ptr != '\0' || captured_remote_port < 1 || captured_remote_port > 65535) {
                     fprintf(stderr, "[ERROR] - Invalid remote port number. It must be an integer between 1 and 65535.\n");
                     output_help();
                     return -1;
                 }
 
+                // Store the custom remote port number
+                controller_interfaces->remote_port = (int)captured_remote_port;
+
                 // Set the custom remote port used flag
                 custom_remote_port = 1;
 
                 break;
+
+            }
 
             case 'w':
 

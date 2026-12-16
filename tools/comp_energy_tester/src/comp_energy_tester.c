@@ -176,8 +176,15 @@ int int_checker(char *input, int *int_param, char *param_name) {
         return -1;
     }
 
-    // Convert the input to a int
-    *int_param = atoi(input);
+    // Convert the input to a long variable type and ensure that it fits within the int range
+    long captured_value = strtol(input, NULL, 10);
+    if (captured_value > INT_MAX) {
+        printf("[WARNING] - The number of %s is too large (maximum %d)\n", param_name, INT_MAX);
+        return -1;
+    }
+
+    // Store the validated value as an int
+    *int_param = (int)captured_value;
 
     // Check that the value is above 0
     if (*int_param < 0) {
@@ -207,9 +214,20 @@ int configure_controller(TestController *test_controller) {
         printf("Available controller communication methods:\n1: Serial (UART)\n2: Network\n");
         printf("Enter method selection (1/2): ");
         char input[16];
-        fgets(input, sizeof(input), stdin);
-        input[strcspn(input, "\n")] = '\0';
+        int input_status = read_input_line(input, sizeof(input));
         printf("\n");
+
+        // Return an error if the input could not be read
+        if (input_status == -1) {
+            fprintf(stderr, "[ERROR] - Failed to read the control method selection input.\n");
+            return -1;
+        }
+
+        // Treat input that was too long as an invalid selection
+        if (input_status == 1) {
+            fprintf(stderr, "\n[WARNING] - Invalid selection input. The input is too long.\n\n");
+            continue;
+        }
 
         // Determine the control type based on the user input and set it in the TestController struct
         if (strcmp(input, "1") == 0) {
@@ -245,8 +263,7 @@ int configure_controller(TestController *test_controller) {
 
         // Check if a serial port name was returned
         if (control_port_name == NULL) {
-            fprintf(stderr, "[ERROR] - No serial ports are available, please verify connectivity\n");
-            free(control_port_name);
+            fprintf(stderr, "[ERROR] - Failed to select a serial port.\n");
             exit(1);
         }
 
@@ -281,11 +298,15 @@ int configure_controller(TestController *test_controller) {
 
         // Get the local and remote IP addresses to be used for the network controller
         printf("Configure the local device listening IP:\n");
-        get_ip_address(local_ip, sizeof(local_ip));
+        if (get_ip_address(local_ip, sizeof(local_ip)) != 0) {
+            return -1;
+        }
         printf("\n");
 
         printf("Configure the remote device listening IP:\n");
-        get_ip_address(remote_ip, sizeof(remote_ip));
+        if (get_ip_address(remote_ip, sizeof(remote_ip)) != 0) {
+            return -1;
+        }
         printf("\n");
 
         // Determine if the user needs to be prompted for the custom local and remote control port numbers
@@ -371,10 +392,19 @@ void get_test_options(TestParams *test_params) {
 
         // Prompt the user for the number of test iterations to perform
         printf("Enter the number of iterations for each test (e.g., 1000): ");
-        fgets(input, sizeof(input), stdin);
+        int input_status = read_input_line(input, sizeof(input));
 
-        // Remove the trailing newline character
-        input[strcspn(input, "\n")] = '\0';
+        // Exit if the input could not be read
+        if (input_status == -1) {
+            fprintf(stderr, "[ERROR] - Failed to read the number of iterations input.\n");
+            exit(1);
+        }
+
+        // Prompt again if the input was too long
+        if (input_status == 1) {
+            printf("[WARNING] - Invalid number of iterations. The input is too long.\n");
+            continue;
+        }
 
         // Check if input is a valid int
         if (int_checker(input, &iterations, "iterations") != 0) {
@@ -398,10 +428,19 @@ void get_test_options(TestParams *test_params) {
 
         // Prompt the user for the number of test runs to perform
         printf("Enter the number of test runs to perform: ");
-        fgets(input, sizeof(input), stdin);
+        int input_status = read_input_line(input, sizeof(input));
 
-        // Remove trailing newline character
-        input[strcspn(input, "\n")] = '\0';
+        // Exit if the input could not be read
+        if (input_status == -1) {
+            fprintf(stderr, "[ERROR] - Failed to read the number of test runs input.\n");
+            exit(1);
+        }
+
+        // Prompt again if the input was too long
+        if (input_status == 1) {
+            printf("[WARNING] - Invalid number of test runs. The input is too long.\n");
+            continue;
+        }
 
         // Check if input is a valid int
         if (int_checker(input, &test_runs, "testing runs") != 0) {
@@ -428,28 +467,17 @@ void get_test_options(TestParams *test_params) {
         printf("Enter the energy meter polling rate in milliseconds (0 for no delays between polls): ");
 
         // Read the polling rate input and exit if it cannot be read
-        if (fgets(input, sizeof(input), stdin) == NULL) {
+        int input_status = read_input_line(input, sizeof(input));
+        if (input_status == -1) {
             fprintf(stderr, "[ERROR] - Failed to read the polling rate input.\n");
             exit(1);
         }
 
-        // Ensure the whole line was read, discarding the rest of the line if the input was too long
-        if (strchr(input, '\n') == NULL && !feof(stdin)) {
-
-            // Read and discard the remaining characters up to the end of the line
-            int discarded_char = getchar();
-            while (discarded_char != '\n' && discarded_char != EOF) {
-                discarded_char = getchar();
-            }
-
-            // Warn the user that the input was too long and prompt again
+        // Prompt again if the input was too long
+        if (input_status == 1) {
             printf("[WARNING] - Invalid polling rate. The input is too long.\n");
             continue;
-
         }
-
-        // Remove trailing newline character
-        input[strcspn(input, "\n")] = '\0';
 
         // Reject negative values before conversion so inputs such as "-0" are not accepted as zero
         char *polling_rate_start_ptr = input;

@@ -78,6 +78,13 @@ void parse_args(int argc, char *argv[], int *display_welcome, int *prompt_for_re
 
             case 'd':
             
+                // Ensure that the provided directory path fits in the results directory buffer
+                if (strlen(optarg) >= sizeof(results_dir)) {
+                    fprintf(stderr, "[ERROR] - Results directory path is too long (maximum %zu characters).\n", sizeof(results_dir) - 1);
+                    output_help();
+                    exit(1);
+                }
+
                 // Store the provided results directory path in the global variable
                 strncpy(results_dir, optarg, sizeof(results_dir) - 1);
                 results_dir[sizeof(results_dir) - 1] = '\0';
@@ -150,8 +157,7 @@ int configure_controller(TestController *test_controller) {
 
         // Check if a control port name was returned
         if (control_port_name == NULL) {
-            fprintf(stderr, "[ERROR] - No serial ports are available, please verify connectivity\n");
-            free(control_port_name);
+            fprintf(stderr, "[ERROR] - Failed to select a serial port.\n");
             exit(1);
         }
 
@@ -186,11 +192,15 @@ int configure_controller(TestController *test_controller) {
 
         // Get the local and remote IP addresses to be used for the network controller
         printf("Configure the local device listening IP:\n");
-        get_ip_address(local_ip, sizeof(local_ip));
+        if (get_ip_address(local_ip, sizeof(local_ip)) != 0) {
+            return -1;
+        }
         printf("\n");
 
         printf("Configure the remote device listening IP:\n");
-        get_ip_address(remote_ip, sizeof(remote_ip));
+        if (get_ip_address(remote_ip, sizeof(remote_ip)) != 0) {
+            return -1;
+        }
         printf("\n");
 
         // Determine if the user needs to be prompted for the custom local and remote port numbers
@@ -282,14 +292,29 @@ static MeterType prompt_meter_type(void) {
         }
         printf("Enter meter type selection: ");
 
-        // Read in the user input and convert to a integer
+        // Read in the user input and verify that it was read successfully
         char input[16];
-        fgets(input, sizeof(input), stdin);
-        input[strcspn(input, "\n")] = '\0';
-        int selection = atoi(input);
+        int input_status = read_input_line(input, sizeof(input));
 
-        // Ensure that the selection integer is valid and within the range of available meter type options
-        if (selection < 1 || selection > (int)total_meter_types) {
+        // Return an error if the input could not be read
+        if (input_status == -1) {
+            fprintf(stderr, "[ERROR] - Failed to read the meter type selection input.\n");
+            return METER_TYPE_UNKNOWN;
+        }
+
+        // Treat input that was too long as an invalid selection
+        if (input_status == 1) {
+            fprintf(stderr, "\n[WARNING] - Invalid meter type selection input. The input is too long.\n\n");
+            continue;
+        }
+
+        // Convert the user input to an integer and skip any trailing whitespace
+        char *selection_end_ptr;
+        long selection = strtol(input, &selection_end_ptr, 10);
+        selection_end_ptr += strspn(selection_end_ptr, " \t\r\n\v\f");
+
+        // Ensure the entire input is a selection number within the range of available meter type options
+        if (*selection_end_ptr != '\0' || selection < 1 || selection > (long)total_meter_types) {
             fprintf(stderr, "\n[WARNING] - Invalid meter type selection input: %s\n\n", input);
             continue;
         }
@@ -322,9 +347,20 @@ int setup_env(TestController *test_controller, MeterDevice *meter_device, int pr
         printf("Available controller communication methods:\n1: Serial (UART)\n2: Network\n");
         printf("Enter method selection (1/2): ");
         char input[16];
-        fgets(input, sizeof(input), stdin);
-        input[strcspn(input, "\n")] = '\0';
+        int input_status = read_input_line(input, sizeof(input));
         printf("\n");
+
+        // Return an error if the input could not be read
+        if (input_status == -1) {
+            fprintf(stderr, "[ERROR] - Failed to read the control method selection input.\n");
+            return -1;
+        }
+
+        // Treat input that was too long as an invalid selection
+        if (input_status == 1) {
+            fprintf(stderr, "\n[WARNING] - Invalid selection input. The input is too long.\n\n");
+            continue;
+        }
 
         // Determine the control type based on the user input and set it in the TestController struct
         if (strcmp(input, "1") == 0) {
@@ -366,8 +402,7 @@ int setup_env(TestController *test_controller, MeterDevice *meter_device, int pr
 
     // Check if a control port name was returned
     if (control_port_name == NULL) {
-        fprintf(stderr, "[ERROR] - No serial ports are available, please verify connectivity\n");
-        free(control_port_name);
+        fprintf(stderr, "[ERROR] - Failed to select a serial port.\n");
         exit(1);
     }
 
@@ -395,14 +430,21 @@ int setup_env(TestController *test_controller, MeterDevice *meter_device, int pr
             // Prompt the user for the name of the results directory to store the energy metrics in
             char input[256];
             printf("Enter the name of the directory to store results in: ");
+            int input_status = read_input_line(input, sizeof(input));
 
-            // Ensure that the input is read successfully and handle the case where it is not
-            if (fgets(input, sizeof(input), stdin) == NULL) {
+            // Return an error if the input could not be read
+            if (input_status == -1) {
                 fprintf(stderr, "[ERROR] - Failed to read results directory name.\n");
                 return -1;
             }
-            input[strcspn(input, "\n")] = '\0';
 
+            // Ensure that the results directory name fitted in the input buffer
+            if (input_status == 1) {
+                fprintf(stderr, "[WARNING] - Results directory name is too long.\n");
+                continue;
+            }
+
+            // Ensure that the results directory name is not empty
             if (input[0] == '\0') {
                 fprintf(stderr, "[WARNING] - Results directory name cannot be empty.\n");
                 continue;
