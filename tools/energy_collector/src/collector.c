@@ -846,6 +846,7 @@ void *collect_energy_metrics_thread(void *arg) {
     EnergyCollection energy_collection = {0};
     int poll_meter = 0;
     int poll_read_failed = 0;
+    int final_reading_taken = 0;
 
     // Loop to handle control commands and collect energy metrics until testing is complete
     pthread_mutex_lock(&control_lock);
@@ -873,6 +874,7 @@ void *collect_energy_metrics_thread(void *arg) {
 
                     // Stop polling and ensure the previous operation closed its file without a polling failure
                     poll_meter = 0;
+                    final_reading_taken = 0;
                     if (poll_read_failed || energy_collection.metrics_file != NULL) {
                         command_exit_code = -1;
                         break;
@@ -937,8 +939,13 @@ void *collect_energy_metrics_thread(void *arg) {
                         break;
                     }
 
-                    // Take a fresh final reading and close the file before the listener sends SAVED
-                    command_exit_code = write_energy_reading(meter_device, &energy_collection, 0);
+                    // Take a fresh final reading if the last poll did not overlap with STOP arriving
+                    if (!final_reading_taken) {
+                        command_exit_code = write_energy_reading(meter_device, &energy_collection, 0);
+                    }
+                    final_reading_taken = 0;
+
+                    // Close the file before the listener sends SAVED
                     if (close_metrics_file(&energy_collection, command_exit_code != 0) != 0) {
                         command_exit_code = -1;
                     }
@@ -1019,6 +1026,9 @@ void *collect_energy_metrics_thread(void *arg) {
 
         // Lock the control lock so that shared control variables can be checked during poll wait
         pthread_mutex_lock(&control_lock);
+
+        // Use the reading as the final reading if a command arrived while it was being taken
+        final_reading_taken = poll_meter && command_pending;
 
     }
 
